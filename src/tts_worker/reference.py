@@ -20,10 +20,17 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Protocol
 
 from .errors import WorkerError
+from .vad import (
+    CUT_REJECT_MS,
+    CUT_WARN_MS,
+    CleanedReference,
+    ReferenceCache,
+    cleanup_params_hash,
+)
 
 #: Лимиты контракта §1.4 (те же числа, что в приложении: «≤25 МБ, 1–15 с»).
 MAX_REFERENCE_BYTES = 25 * 1024 * 1024
@@ -49,7 +56,12 @@ class DecodedAudio:
 
 @dataclass(frozen=True)
 class ReferenceAudio:
-    """Готовый референс для движка: PCM + проверенный sha256 + точный текст."""
+    """Готовый референс для движка: PCM + проверенный sha256 + точный текст.
+
+    ``sha256`` — хеш **входного** файла (source на первом job, cleaned на
+    prepared); ``cleanup`` — cleaned-WAV/факты, если VAD исполнялся;
+    ``prepared=true`` означает, что файл уже очищен и VAD не запускался.
+    """
 
     pcm: Any
     sample_rate: int
@@ -57,6 +69,9 @@ class ReferenceAudio:
     language: str
     sha256: str
     duration_seconds: float
+    cleanup: CleanedReference | None = None
+    prepared: bool = False
+    cache_status: str = "none"
 
 
 class ReferenceDownloader(Protocol):
@@ -70,6 +85,19 @@ class AudioDecoder(Protocol):
     """Декодировать аудиофайл в PCM mono float32 (инъекция для тестов)."""
 
     def decode(self, data: bytes) -> DecodedAudio:
+        ...
+
+
+class ReferenceVad(Protocol):
+    """Очистить исходный референс: cleaned-WAV + факты (инъекция для тестов)."""
+
+    def clean(
+        self,
+        data: bytes,
+        filename: str | None,
+        *,
+        accept_cut: bool = False,
+    ) -> CleanedReference:
         ...
 
 
@@ -270,12 +298,15 @@ async def prepare_reference(
     *,
     downloader: ReferenceDownloader,
     decoder: AudioDecoder,
+    vad: ReferenceVad | None = None,
+    cache: ReferenceCache | None = None,
 ) -> ReferenceAudio:
-    """Скачать, проверить и декодировать референс (contract §1.4 / plan §4).
+    """Скачать, проверить, при необходимости очистить и декодировать референс.
 
-    Порядок проверок: форма ``voice.reference`` → URL/sha256/текст →
-    скачивание (≤25 МБ) → sha256 → декодирование → длительность 1–15 с.
-    Возвращает PCM 24 кГц mono и проверенный sha256 для телеметрии.
+    ``prepared=true`` — файл уже cleaned: VAD не запускается, кэш не читается.
+    Иначе — VAD (Silero ONNX) + кэш ``(source_sha, params_hash)``; cut policy:
+    ``<50 мс`` без ``accept_cut`` — видимый ``voiceover_reference_cut``,
+    ``50–150`` — ``warn``, ``>=150`` — ``ok``. Возвращает PCM 24 кГц mono.
     """
 
     reference = voice.get("reference") if isinstance(voice, Mapping) else None
@@ -288,6 +319,8 @@ async def prepare_reference(
     expected_sha256 = check_reference_sha256(reference.get("sha256"))
     text = check_reference_text(reference.get("text"))
     language = str(reference.get("language") or "ru").strip() or "ru"
+    prepared = reference.get("prepared") is True
+    accept_cut = reference.get("accept_cut") is True
 
     data = await downloader.download(url)
     if not isinstance(data, (bytes, bytearray)):
@@ -308,12 +341,74 @@ async def prepare_reference(
             f"sha256 референса {actual_sha256} != ожидаемый {expected_sha256}",
         )
 
+    if prepared:
+        try:
+            decoded = decoder.decode(data)
+        except WorkerError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - сбой декодера = видимый reference_invalid
+            raise WorkerError("reference_invalid", f"референс не декодируется: {exc}") from exc
+        duration = check_reference_duration(decoded.duration_seconds)
+        return ReferenceAudio(
+            pcm=decoded.pcm,
+            sample_rate=int(decoded.sample_rate),
+            text=text,
+            language=language,
+            sha256=actual_sha256,
+            duration_seconds=duration,
+            cleanup=None,
+            prepared=True,
+        )
+
+    if vad is None:
+        raise WorkerError(
+            "reference_cleanup_unavailable",
+            "Silero VAD не передан воркеру для source-референса "
+            "(prepared=false); тихого использования source нет",
+        )
+    params_hash = cleanup_params_hash(actual_sha256, accept_cut=accept_cut)
+    cleanup = cache.get(actual_sha256, params_hash) if cache is not None else None
+    if cleanup is None:
+        try:
+            cleaned = vad.clean(
+                data,
+                "reference.wav",
+                accept_cut=accept_cut,
+            )
+        except WorkerError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - любой сбой VAD виден
+            raise WorkerError(
+                "reference_cleanup_unavailable",
+                f"Silero VAD: {type(exc).__name__}: {exc}",
+            ) from exc
+        tail = int(cleaned.facts.tail_silence_ms)
+        if tail < CUT_REJECT_MS and not accept_cut:
+            raise WorkerError(
+                "voiceover_reference_cut",
+                "референс обрывается на речи (хвост "
+                f"{tail} мс < {CUT_REJECT_MS} мс); нужна пауза в конце "
+                "или accept_cut=true",
+            )
+        if tail < CUT_REJECT_MS:
+            policy = "override"
+        elif tail < CUT_WARN_MS:
+            policy = "warn"
+        else:
+            policy = "ok"
+        cleanup = replace(
+            cleaned,
+            cut_policy=policy,
+            accepted_cut=accept_cut,
+        )
+        if cache is not None:
+            cache.put(cleanup)
     try:
-        decoded = decoder.decode(data)
+        decoded = decoder.decode(cleanup.data)
     except WorkerError:
         raise
-    except Exception as exc:  # noqa: BLE001 - сбой декодера = видимый reference_invalid
-        raise WorkerError("reference_invalid", f"референс не декодируется: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise WorkerError("reference_invalid", f"cleaned-референс не декодируется: {exc}") from exc
     duration = check_reference_duration(decoded.duration_seconds)
     return ReferenceAudio(
         pcm=decoded.pcm,
@@ -322,6 +417,9 @@ async def prepare_reference(
         language=language,
         sha256=actual_sha256,
         duration_seconds=duration,
+        cleanup=cleanup,
+        prepared=False,
+        cache_status=cleanup.cache_status,
     )
 
 
@@ -337,6 +435,7 @@ __all__ = [
     "HttpxReferenceDownloader",
     "ReferenceAudio",
     "ReferenceDownloader",
+    "ReferenceVad",
     "SoundFileDecoder",
     "check_reference_duration",
     "check_reference_sha256",

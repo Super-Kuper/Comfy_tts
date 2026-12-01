@@ -1,8 +1,8 @@
 # =============================================================================
-# TTS serverless worker — RunPod serverless (contract tts-serverless/v1.2).
+# TTS serverless worker — RunPod serverless (contract tts-serverless/v1.4).
 #
 # Base image is PREBUILT and published separately:
-#   crappytackle/tts-serverless-base:0.3.4
+#   crappytackle/tts-serverless-base:0.3.5
 #   (docker/Dockerfile.base, scripts/build-base.sh)
 #
 # Why: RunPod Hub GitHub builds have a 30-minute `docker build` limit; installing
@@ -16,11 +16,11 @@
 #     pinned Qwen3-TTS/GigaAM weights live on the network volume;
 #   - the handler is the only exposed process; no EXPOSE on purpose.
 # =============================================================================
-ARG BASE_IMAGE=crappytackle/tts-serverless-base:0.3.4
+ARG BASE_IMAGE=crappytackle/tts-serverless-base:0.3.5
 
 FROM ${BASE_IMAGE}
 
-ARG TTS_WORKER_VERSION=0.4.0
+ARG TTS_WORKER_VERSION=0.6.0
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

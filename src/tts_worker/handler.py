@@ -1,4 +1,4 @@
-"""RunPod handler контракта `tts-serverless/v1.2` (worker 0.4.0).
+"""RunPod handler контракта `tts-serverless/v1.4` (worker 0.6.0).
 
 Поток: валидация job/input по схеме → разрешение авторской просодии (``prosody``
 из сервиса, ``+``/``[[pause]]`` в тексте) → pinned-модели на томе
@@ -8,9 +8,10 @@ sha256/размеру/длительности и декодируется в PC
 (``reference_*``); для preset — как раньше → нормализация текста по словарю
 (авторские ударения приоритетнее, паузы защищены) → сегментация по
 ``[[pause]]`` и ``sentence_pause_ms`` → синтез Qwen3-TTS Base каждого сегмента
-тем же голосом/референсом/дублями/seed → точная склейка дубля #i с тишиной
-(``dsp.combine_wav_segments``) → факты WAV из заголовка → GigaAM word
-timestamps/WER по сегментам со смещением на фактические длительности и паузы →
+тем же голосом/референсом/дублями/seed → GigaAM CTC forced alignment и
+``trim_safe`` по сегментам **до** склейки → точная склейка дубля #i с тишиной
+(``dsp.combine_wav_segments``) → факты WAV из заголовка → слова/факты со
+смещением на фактические длительности и паузы →
 телеметрия из исполнения (``voice_mode``/``reference_hash``/``normalization``/
 ``stress_marks``/``pauses``/``prosody`` — аддитивно) → доставка base64/URL →
 финальный гейт output-схемой.
@@ -48,10 +49,18 @@ from .reference import (
     HttpxReferenceDownloader,
     ReferenceAudio,
     ReferenceDownloader,
+    ReferenceVad,
     SoundFileDecoder,
     prepare_reference,
 )
-from .storage import AudioStorage, S3Storage, deliver_audio
+from .storage import (
+    AudioStorage,
+    S3Storage,
+    deliver_audio,
+    deliver_reference_cleanup,
+)
+from .tail_trim import TRIM_MODES, TrimResult, trim_segment
+from .vad import ReferenceCache
 
 _LOG = logging.getLogger(__name__)
 
@@ -73,6 +82,8 @@ class Dependencies:
     clock: Clock = time.monotonic
     reference_downloader: ReferenceDownloader | None = None
     reference_decoder: AudioDecoder | None = None
+    vad: ReferenceVad | None = None
+    reference_cache: ReferenceCache | None = None
 
 
 def _job_id(job: Any) -> str:
@@ -108,6 +119,26 @@ def _measure_model(entry: ModelFile, deps: Dependencies) -> str:
     return actual
 
 
+def _reference_cleanup_fact(cleanup: Any) -> dict[str, Any]:
+    """Факты cleaned-референса без URL (``telemetry.reference_cleanup``)."""
+
+    return {
+        "sha256": cleanup.cleaned_sha256,
+        "duration_seconds": round(cleanup.duration_seconds, 3),
+        "sample_rate": cleanup.sample_rate,
+        "channels": cleanup.channels,
+        "params_hash": cleanup.params_hash,
+        "vad_version": cleanup.facts.as_dict()["version"],
+        "pad_ms": cleanup.pad_ms,
+        "trimmed_ms": cleanup.trimmed_ms,
+        "tail_silence_ms": cleanup.facts.tail_silence_ms,
+        "ends_at_speech": cleanup.facts.ends_at_speech,
+        "cut_policy": cleanup.cut_policy,
+        "accepted_cut": cleanup.accepted_cut,
+        "speech_ratio": round(cleanup.facts.speech_ratio, 4),
+    }
+
+
 def _words_payload(words: Sequence[WordTiming]) -> list[dict[str, Any]]:
     """Слова GigaAM — факт; нарушенный порядок/интервалы не «чиним» молча."""
 
@@ -124,11 +155,19 @@ def _words_payload(words: Sequence[WordTiming]) -> list[dict[str, Any]]:
     return payload
 
 
-def _offset_words(alignment: Alignment, offset_ms: int) -> list[WordTiming]:
-    """Слова сегмента, смещённые на фактические длительности+паузы слева."""
+def _offset_trimmed_words(
+    alignment: Alignment, trim: TrimResult, offset_ms: int
+) -> list[WordTiming]:
+    """Слова промпта, смещённые и отброшенные за фактическим ``cut_ms``.
+
+    ``trim`` уже обрезал WAV; слова, чей конец оказался за срезом, не попадают
+    в субтитры. Валидация интервалов — та же, что у старого пути.
+    """
 
     words: list[WordTiming] = []
     for word in alignment.words:
+        if word.end_ms > trim.cut_ms and trim.applied:
+            continue
         if word.start_ms < 0 or word.end_ms <= word.start_ms:
             raise WorkerError(
                 "output_invalid",
@@ -142,6 +181,122 @@ def _offset_words(alignment: Alignment, offset_ms: int) -> list[WordTiming]:
             )
         )
     return words
+
+
+def _trim_word_fact(word: WordTiming, segment_index: int) -> dict[str, Any]:
+    return {
+        "text": word.text,
+        "start_ms": int(word.start_ms),
+        "end_ms": int(word.end_ms),
+        "segment_index": int(segment_index),
+    }
+
+
+def _trim_fact(
+    segment_index: int, trim: TrimResult
+) -> dict[str, Any]:
+    """Компактный факт одного сегмента для ``takes[].trim.segments[]``."""
+
+    return {
+        "segment_index": int(segment_index),
+        "applied": bool(trim.applied),
+        "reason": trim.reason,
+        "cut_ms": int(trim.cut_ms),
+        "prompt_end_ms": trim.prompt_end_ms,
+        "extra_words_count": trim.extra_words_count,
+        "head_extra_count": trim.head_extra_count,
+        "extra_duration_ms": int(trim.extra_duration_ms),
+        "coverage": trim.coverage,
+        "confidence": trim.confidence,
+        "wer": trim.wer,
+        "wer_prompt": trim.wer_prompt,
+        "last_word_exact": bool(trim.last_word_exact),
+    }
+
+
+def _aggregate_trim(
+    segment_trims: Sequence[tuple[int, TrimResult]], *, mode: str, wer: float | None
+) -> dict[str, Any]:
+    """Свести факты сегментов в один ``takes[].trim`` (v1.3).
+
+    ``prompt_end_ms`` имеет смысл только у односегментного дубля; у склейки —
+    ``null``, а границы видны в ``segments[]``. Речь не режется, если ни один
+    сегмент не обрезан; ``reason`` — причина первой обрезки (или первого
+    сегмента).
+    """
+
+    if not segment_trims:
+        return {
+            "mode": mode,
+            "applied": False,
+            "reason": "no_segments",
+            "cut_ms": 0,
+            "prompt_end_ms": None,
+            "extra_words": [],
+            "head_extra": [],
+            "extra_duration_ms": 0,
+            "extra_words_count": 0,
+            "head_extra_count": 0,
+            "coverage": None,
+            "confidence": None,
+            "wer": wer,
+            "wer_prompt": None,
+            "segments": [],
+        }
+    applied = [(index, trim) for index, trim in segment_trims if trim.applied]
+    first = applied[0][1] if applied else segment_trims[0][1]
+    coverages = [trim.coverage for _index, trim in segment_trims if trim.coverage is not None]
+    confidences = [
+        trim.confidence for _index, trim in segment_trims if trim.confidence is not None
+    ]
+    prompt_wers = [
+        trim.wer_prompt for _index, trim in segment_trims if trim.wer_prompt is not None
+    ]
+    return {
+        "mode": mode,
+        "applied": bool(applied),
+        "reason": first.reason,
+        "cut_ms": sum(trim.cut_ms for _index, trim in segment_trims),
+        "prompt_end_ms": (
+            segment_trims[0][1].prompt_end_ms if len(segment_trims) == 1 else None
+        ),
+        "extra_words": [
+            _trim_word_fact(word, index)
+            for index, trim in segment_trims
+            for word in trim.extra_words
+        ],
+        "head_extra": [
+            _trim_word_fact(word, index)
+            for index, trim in segment_trims
+            for word in trim.head_extra
+        ],
+        "extra_duration_ms": sum(trim.extra_duration_ms for _index, trim in segment_trims),
+        "extra_words_count": sum(trim.extra_words_count for _index, trim in segment_trims),
+        "head_extra_count": sum(trim.head_extra_count for _index, trim in segment_trims),
+        "coverage": round(sum(coverages) / len(coverages), 4) if coverages else None,
+        "confidence": round(sum(confidences) / len(confidences), 4) if confidences else None,
+        "wer": wer,
+        "wer_prompt": round(sum(prompt_wers) / len(prompt_wers), 4) if prompt_wers else None,
+        "segments": [_trim_fact(index, trim) for index, trim in segment_trims],
+    }
+
+
+def _aligner_telemetry(
+    alignments: Sequence[Alignment], *, model_sha256: str, version: str
+) -> dict[str, Any]:
+    """Аддитивные факты исполнения GigaAM CTC (``telemetry.aligner``)."""
+
+    coverages = [item.coverage for item in alignments if item.coverage is not None]
+    confidences = [item.confidence for item in alignments if item.confidence is not None]
+    return {
+        "version": version,
+        "model_hash": f"sha256:{model_sha256}",
+        "coverage": round(sum(coverages) / len(coverages), 4) if coverages else None,
+        "confidence": (
+            round(sum(confidences) / len(confidences), 4) if confidences else None
+        ),
+    }
+
 
 
 def _aggregate_wer(
@@ -247,6 +402,14 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
         aligner_config.update(raw_aligner)
     aligner_enabled = bool(aligner_config["enabled"])
     want_words = bool(aligner_config["word_timestamps"])
+    # v1.3: старый payload v1.2 без ``trim`` остаётся без обрезки; новый сервис
+    # присылает ``safe``. Неизвестный режим — видимый input_invalid.
+    trim_mode = str(aligner_config.get("trim") or "off")
+    if trim_mode not in TRIM_MODES:
+        raise WorkerError(
+            "input_invalid",
+            f"input.aligner.trim={trim_mode!r}: ожидалось одно из {list(TRIM_MODES)}",
+        )
     takes_requested = int(inp.get("takes") or 1)
     seed = inp.get("seed")
     speed = float(inp.get("speed") or 1.0)
@@ -276,8 +439,7 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
     engine_entry = deps.manifest.entry("engine")
     engine_sha256 = _measure_model(engine_entry, deps)
     aligner_entry = deps.manifest.entry("aligner")
-    if aligner_enabled:
-        _measure_model(aligner_entry, deps)
+    aligner_sha256 = _measure_model(aligner_entry, deps) if aligner_enabled else None
 
     # Голос: Base умеет только клонирование. Референс скачивается/проверяется
     # здесь (видимые reference_*), движку уходит уже PCM 24 кГц mono; URL и
@@ -289,6 +451,8 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             voice,
             downloader=deps.reference_downloader or HttpxReferenceDownloader(),
             decoder=deps.reference_decoder or SoundFileDecoder(),
+            vad=deps.vad,
+            cache=deps.reference_cache,
         )
     elif voice_mode != "preset":
         # Схема уже ограничивает mode, но defensive-код остаётся видимым:
@@ -297,6 +461,16 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             "voice_mode_unsupported",
             f"voice.mode={voice_mode!r}: ожидалось preset|clone",
         )
+
+    reference_cleanup: dict[str, Any] | None = None
+    reference_cleanup_fact: dict[str, Any] | None = None
+    if reference is not None and reference.cleanup is not None and not reference.prepared:
+        reference_cleanup = await deliver_reference_cleanup(
+            reference.cleanup,
+            deps.config,
+            deps.storage,
+        )
+        reference_cleanup_fact = _reference_cleanup_fact(reference.cleanup)
 
     _LOG.info(
         "job %s: takes=%d, language=%s, voice_mode=%s, reference_hash=%s, "
@@ -331,12 +505,43 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
     )
 
     out_takes: list[dict[str, Any]] = []
+    all_alignments: list[Alignment] = []
     for index in range(takes_requested):
         # Дубль #i = сегмент #1 take i + точная тишина + сегмент #2 take i ...
-        combined = combine_wav_segments(
-            [segment_takes[segment][index].audio for segment in range(len(segments))],
-            pauses_between,
-        )
+        # GigaAM/trim — по сегменту ДО склейки: паузы [[pause]] не затрагиваются.
+        segment_trims: list[tuple[int, TrimResult]] = []
+        alignments: list[Alignment] = []
+        trimmed_segments: list[bytes] = []
+        collected: list[WordTiming] = []
+        offset_ms = 0
+        for segment_index, segment in enumerate(segments):
+            segment_audio = segment_takes[segment_index][index].audio
+            alignment: Alignment | None = None
+            trim: TrimResult | None = None
+            if aligner_enabled:
+                alignment = deps.aligner.word_timestamps(
+                    segment_audio, segment.text, language=language
+                )
+                alignments.append(alignment)
+                all_alignments.append(alignment)
+                trim = trim_segment(
+                    segment_audio,
+                    segment.text,
+                    alignment,
+                    mode=trim_mode,
+                )
+                segment_trims.append((segment_index, trim))
+                if want_words:
+                    collected.extend(
+                        _offset_trimmed_words(alignment, trim, offset_ms)
+                    )
+            audio_for_take = trim.audio if trim is not None else segment_audio
+            trimmed_segments.append(audio_for_take)
+            segment_info = read_audio_info(audio_for_take)
+            offset_ms += int(round(segment_info.duration_seconds * 1000))
+            offset_ms += int(round(segment.pause_after_seconds * 1000))
+
+        combined = combine_wav_segments(trimmed_segments, pauses_between)
         if not combined:
             raise WorkerError("output_empty", f"дубль {index + 1}: 0 байт аудио")
         info = read_audio_info(combined)
@@ -351,36 +556,25 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
         words: list[dict[str, Any]] = []
         wer: float | None = None
         if aligner_enabled:
-            alignments: list[Alignment] = []
-            offset_ms = 0
-            collected: list[WordTiming] = []
-            for segment_index, segment in enumerate(segments):
-                segment_audio = segment_takes[segment_index][index].audio
-                alignment = deps.aligner.word_timestamps(
-                    segment_audio, segment.text, language=language
-                )
-                alignments.append(alignment)
-                if want_words:
-                    collected.extend(_offset_words(alignment, offset_ms))
-                segment_info = read_audio_info(segment_audio)
-                offset_ms += int(round(segment_info.duration_seconds * 1000))
-                offset_ms += int(round(segment.pause_after_seconds * 1000))
             if want_words:
                 words = _words_payload(collected)
             wer = _aggregate_wer(alignments, [segment.text for segment in segments])
         delivery = await deliver_audio(combined, info, deps.config, deps.storage)
-        out_takes.append(
-            {
-                "take": index + 1,
-                **delivery,
-                "duration_seconds": round(info.duration_seconds, 3),
-                "sample_rate": info.sample_rate,
-                "channels": info.channels,
-                "seed": take_seed,
-                "words": words,
-                "wer": wer,
-            }
-        )
+        take: dict[str, Any] = {
+            "take": index + 1,
+            **delivery,
+            "duration_seconds": round(info.duration_seconds, 3),
+            "sample_rate": info.sample_rate,
+            "channels": info.channels,
+            "seed": take_seed,
+            "words": words,
+            "wer": wer,
+        }
+        # v1.3: trim-факты только для нового payload; старый v1.2 (без trim)
+        # сохраняет прежнюю форму ответа.
+        if aligner_enabled and trim_mode != "off":
+            take["trim"] = _aggregate_trim(segment_trims, mode=trim_mode, wer=wer)
+        out_takes.append(take)
 
     gpu_seconds = max(round(deps.clock() - started, 3), 0.001)
     telemetry: dict[str, Any] = {
@@ -395,6 +589,12 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
         # null). Значение — проверенный sha256, а не поле запроса.
         "voice_mode": voice_mode,
         "reference_hash": reference.sha256 if reference is not None else None,
+        # v1.4: cleaned-референс, если VAD исполнялся (без URL; URL — в output).
+        **(
+            {"reference_cleanup": reference_cleanup_fact}
+            if reference_cleanup_fact is not None
+            else {}
+        ),
         # v1.2: факты авторской разметки и нормализатора (аддитивно).
         "normalization": {
             "version": normalized.version,
@@ -412,11 +612,19 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             "sentence_pause_ms": int(prosody.sentence_pause_ms),
             "whisper": bool(prosody.whisper),
         }
+    if aligner_enabled and trim_mode != "off" and aligner_sha256 is not None:
+        telemetry["aligner"] = _aligner_telemetry(
+            all_alignments,
+            model_sha256=aligner_sha256,
+            version=deps.aligner.aligner_version,
+        )
     result: dict[str, Any] = {
         "request_id": inp["request_id"],
         "takes": out_takes,
         "telemetry": telemetry,
     }
+    if reference_cleanup is not None:
+        result["reference_cleanup"] = reference_cleanup
     validate_output(result, deps.config.contract_dir)
     _LOG.info(
         "job %s: готово, дублей=%d, words=%s, wer=%s, %.2f с",
@@ -441,6 +649,8 @@ def build_handler(
     clock: Clock = time.monotonic,
     reference_downloader: ReferenceDownloader | None = None,
     reference_decoder: AudioDecoder | None = None,
+    vad: ReferenceVad | None = None,
+    reference_cache: ReferenceCache | None = None,
 ) -> Callable[[Any], Awaitable[dict[str, Any]]]:
     """Собрать handler с зафиксированными зависимостями (для тестов и main)."""
 
@@ -455,6 +665,8 @@ def build_handler(
         clock=clock,
         reference_downloader=reference_downloader,
         reference_decoder=reference_decoder,
+        vad=vad,
+        reference_cache=reference_cache,
     )
 
     async def handler(job: Any) -> dict[str, Any]:
@@ -476,6 +688,7 @@ def default_dependencies() -> Dependencies:
         from .aligner import GigaamAligner
         from .engine import Qwen3TtsEngine
         from .normalization import DictionaryNormalizer
+        from .vad import ReferenceCache, SileroOnnxVad
 
         config = Config.from_env()
         manifest = ModelManifest.load(config.manifest_path)
@@ -491,6 +704,15 @@ def default_dependencies() -> Dependencies:
             aligner_entry.version,
             device=config.device,
         )
+        vad_entry = manifest.entry("vad")
+        vad = SileroOnnxVad(
+            config.models_root / vad_entry.relative_path,
+            vad_entry.sha256,
+        )
+        cache = ReferenceCache(
+            config.reference_cache_dir,
+            max_bytes=int(config.reference_cache_max_mb * 1024 * 1024),
+        )
         normalizer = DictionaryNormalizer.from_path(config.dictionaries_path)
         storage = S3Storage(config) if config.storage_configured else None
         _default_deps = Dependencies(
@@ -502,6 +724,8 @@ def default_dependencies() -> Dependencies:
             storage=storage,
             reference_downloader=HttpxReferenceDownloader(),
             reference_decoder=SoundFileDecoder(),
+            vad=vad,
+            reference_cache=cache,
         )
     return _default_deps
 

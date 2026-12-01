@@ -4,6 +4,113 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии —
 [SemVer](https://semver.org/lang/ru/).
 
+## [0.6.0] — 2026-12-01
+
+Вариант C: Silero VAD в воркере + кэш cleaned-референса; контракт
+`tts-serverless/v1.4` (аддитивно; старые v1.2/v1.3 payload без новых полей
+валидны).
+
+### Добавлено
+
+- **`src/tts_worker/vad.py`**: Silero VAD 6.3 ONNX (порт из shared/voice_vad.py),
+  `decode_pcm`/`encode_wav`/`speech_segments`/`VadFacts`/`CleanedReference`.
+  Модель — на томе, роль `vad` в `models-manifest.txt`
+  (`silero-vad/silero_vad.onnx`, commit `63d4a2a…`, sha `f6f4407b…`, MIT,
+  version `silero-vad-6.3@onnx`). Новых pip-зависимостей нет.
+- **Кэш** `ReferenceCache`: `/runpod-volume/reference-cache/<sha[:2]>/<sha>/
+  <params_hash>.wav` + `.json`, атомарная запись, проверка sha/длительности,
+  удаление битой записи, size-cap (`REFERENCE_CACHE_MAX_MB`, по умолчанию
+  1024). `params_hash` включает `accept_cut`.
+- **`prepare_reference`**: `prepared=true` → decode без VAD/cleanup;
+  source → VAD + кэш, cleaned PCM 24 кГц. Cut policy: `<50 мс` без
+  `accept_cut` — `voiceover_reference_cut`, с `accept_cut` — `override`;
+  `50–150` — `warn`; `>=150` — `ok`. `ReferenceAudio` расширен
+  `cleanup`/`prepared`/`cache_status`.
+- **`handler`/`storage`**: top-level `reference_cleanup` с cleaned WAV в S3
+  (`reference-cleanup/<sha>/<params_hash>.wav`, идемпотентно),
+  `telemetry.reference_cleanup` без URL; `reference_hash` — хеш входного
+  файла. Нет S3 — видимый `reference_cleanup_storage_missing`.
+- **Контракт v1.4**: `voice.reference.prepared`/`accept_cut`,
+  `output.reference_cleanup`; health добавляет `vad`; схемы/примеры/
+  `worker-contract.md` обновлены.
+- **Тесты**: `test_vad.py` (сегментация, params_hash, cache hit/miss/corrupt,
+  accept_cut scoping, cut policy), `test_reference_cleanup.py` (source/prepared,
+  S3 delivery, cut/accept, no storage), v1.4 contract tests, manifest/health/
+  fixtures обновлены под роль `vad`.
+- Версия воркера **0.6.0** (`pyproject.toml`, `__init__.__version__`,
+  `Dockerfile`, Hub metadata).
+
+### Не менялось
+
+- Qwen3-TTS Base + клонирование, GigaAM CTC/trim_safe, DSP-просодия,
+  точная склейка сегментов, base-образ `0.3.5` (VAD использует уже
+  установленные onnxruntime/numpy/ffmpeg).
+
+### Проверка
+
+`PYTHONPATH=src:tests python -m pytest -q` без GPU/сети/torch/numpy; живой
+Silero VAD на RunPod, кэш и S3 остаются внешними этапами.
+
+## [0.5.0] — 2026-12-01
+
+GigaAM-v3 **CTC** forced alignment + `trim_safe`; контракт
+`tts-serverless/v1.3` (аддитивно; старый v1.2 payload без `aligner.trim`
+работает как раньше).
+
+### Добавлено
+
+- **Контракт v1.3** (`contract/`): необязательный `input.aligner.trim`
+  `off|warn|safe|trim` (отсутствует = `off`, старый путь v1.2); опциональный
+  `takes[].trim` (`mode/applied/reason/cut_ms/prompt_end_ms/extra_words/
+  head_extra/extra_duration_ms/coverage/confidence/wer/segments`);
+  `telemetry.aligner {version, model_hash, coverage, confidence}`. Схемы,
+  примеры и `worker-contract.md` §1/§2.3/§2.4/§4/§6 обновлены.
+- **GigaAM-v3 CTC** (`gigaam-v3-ctc@2026-12-01`): новый aligner-вес
+  (441 719 299 B, MIT, commit `15ef3b5a…`), charwise config, без
+  `tokenizer.model`; `e2e_rnnt` больше не role=aligner и не загружается.
+  `AutoModel.from_pretrained(..., trust_remote_code=True,
+  local_files_only=True)` — ленивый импорт torch/transformers/numpy.
+- **`src/tts_worker/aligner.py`**: greedy CTC с токенами/кадровыми индексами,
+  Viterbi forced alignment нормализованного текста **на префиксе до конца
+  последнего matched-слова** (иначе CTC растягивает промпт на лишний хвост),
+  `prompt_end_ms`, `extra_words`, `head_extra`, `coverage`, `confidence`,
+  `token_count`, `last_word_exact`, `wer_prompt`; `words` — слова промпта,
+  `wer` — greedy против промпта. Pinned `modeling_gigaam.py` грузится напрямую
+  (pyannote внутри `segment_audio_file` не требуется для короткого CTC);
+  `AutoModel` — fallback. Тяжёлых импортов на уровне модуля нет; отсутствие
+  runtime — видимый `aligner_unavailable`, неразрешимый путь — `aligner_mismatch`.
+- **`src/tts_worker/tail_trim.py`**: `trim_safe` с гейтами §5.3
+  (`coverage>=0.9`, `wer_prompt<=0.15` — WER участка промпта без хвоста, точное
+  последнее слово, `extra>=150 мс`, `cut>=200 мс` и `< длительности`,
+  терминальный знак, `confidence>=0.8`), режимы
+  `off/warn/safe/trim`, обрезка stdlib `wave` без ресемпла; `head_extra`
+  только факт, `trim_head=false`. Провал гейта — `applied=false` + `reason`,
+  WAV не меняется.
+- **`handler.py`**: alignment и trim **до** `combine_wav_segments`; слова
+  смещаются на фактические длительности обрезанных сегментов и паузы;
+  `takes[].trim` и `telemetry.aligner` — только для `trim != off`; старый
+  путь `aligner.enabled=false` и старый payload без `trim` не меняются.
+- **Тесты**: `tests/test_tail_trim.py` (safe/warn/off/trim, низкая
+  уверенность, coverage/WER/терминальный знак, head_extra, отказ при большом
+  срезе, формат WAV, multi-segment offsets/combine), `tests/test_aligner.py`
+  (ленивый runtime, backward-compatible `Alignment`), v1.3 contract tests,
+  обновлены manifest/handler/prosody tests под `gigaam-v3-ctc`.
+- Версия воркера **0.5.0** (`pyproject.toml`, `__init__.__version__`,
+  `Dockerfile`, Hub-метаданные). Base-образ `0.3.5` добавляет
+  `hydra-core`/`omegaconf`/`sentencepiece` для GigaAM CTC.
+
+### Не менялось
+
+- Qwen3-TTS Base + клонирование, preset-on-Base `voice_mode_unsupported`,
+  `voice_mode`/`reference_hash`, лимиты референса, доставка base64/URL,
+  DSP-просодия/разметка, точная склейка сегментов. Окно фразы по-прежнему
+  только трассировка.
+
+### Проверка
+
+`PYTHONPATH=src:tests python -m pytest -q` без GPU/сети/torch/numpy; живой
+GPU-прогон GigaAM CTC и пилот `trim_safe` остаются внешними этапами.
+
 ## [0.4.0] — 2026-11-18
 
 Просодия варианта A: авторская разметка `+`/`[[pause]]` и DSP-only стили.

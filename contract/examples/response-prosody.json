@@ -9,18 +9,62 @@
       "channels": 2,
       "seed": null,
       "words": [
-        {"text": "Звони́т", "start_ms": 40, "end_ms": 300},
-        {"text": "телефо́н", "start_ms": 1440, "end_ms": 1700},
-        {"text": "Следов", "start_ms": 2520, "end_ms": 2700},
-        {"text": "нет", "start_ms": 2760, "end_ms": 2900}
+        {
+          "text": "Звони́т",
+          "start_ms": 40,
+          "end_ms": 300
+        },
+        {
+          "text": "телефо́н",
+          "start_ms": 1440,
+          "end_ms": 1700
+        },
+        {
+          "text": "Следов",
+          "start_ms": 2520,
+          "end_ms": 2700
+        },
+        {
+          "text": "нет",
+          "start_ms": 2760,
+          "end_ms": 2900
+        }
       ],
-      "wer": 0.0
+      "wer": 0.0,
+      "trim": {
+        "mode": "safe",
+        "applied": false,
+        "reason": "low_confidence",
+        "cut_ms": 0,
+        "prompt_end_ms": 1240,
+        "extra_words": [],
+        "head_extra": [],
+        "extra_duration_ms": 0,
+        "coverage": 0.95,
+        "confidence": 0.75,
+        "wer": 0.0,
+        "segments": [
+          {
+            "segment_index": 0,
+            "applied": false,
+            "reason": "low_confidence",
+            "cut_ms": 0,
+            "prompt_end_ms": 1240,
+            "extra_words_count": 0,
+            "head_extra_count": 0,
+            "extra_duration_ms": 0,
+            "coverage": 0.95,
+            "confidence": 0.75,
+            "last_word_exact": true
+          }
+        ]
+      }
     }
   ],
   "telemetry": {
     "engine": "qwen3_tts",
     "engine_version": "qwen3-tts-12hz-1.7b@2026-01",
-    "aligner_version": "gigaam-v3@2026-04",
+    "aligner_version": "gigaam-v3-ctc@2026-12-01",
     "model_hash": "sha256:38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c",
     "gpu_seconds": 2.4,
     "license": "Apache-2.0",
@@ -28,10 +72,16 @@
     "reference_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
     "normalization": {
       "version": "ru-normalization@2026-11-18",
-      "applied": ["pause:0.4", "stress:звонит", "stress:телефон"]
+      "applied": [
+        "pause:0.4",
+        "stress:звонит",
+        "stress:телефон"
+      ]
     },
     "stress_marks": 2,
-    "pauses": [0.4],
+    "pauses": [
+      0.4
+    ],
     "prosody": {
       "style_id": "confident",
       "effective_rate": 1.0,
@@ -39,6 +89,12 @@
       "pitch_semitones": 0.0,
       "sentence_pause_ms": 80,
       "whisper": false
+    },
+    "aligner": {
+      "version": "gigaam-v3-ctc@2026-12-01",
+      "model_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coverage": 0.95,
+      "confidence": 0.91
     }
   }
 }

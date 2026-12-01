@@ -1,4 +1,4 @@
-"""tts_worker — RunPod serverless воркер озвучки (contract tts-serverless/v1.2).
+"""tts_worker — RunPod serverless воркер озвучки (contract tts-serverless/v1.4).
 
 Пакет не импортирует runpod/httpx/torch на уровне модулей: handler и тесты
 работают без GPU, сети и модели; тяжёлое — ленивые импорты в ``engine``/
@@ -7,6 +7,6 @@
 
 from __future__ import annotations
 
-__version__ = "0.4.0"
+__version__ = "0.6.0"
 
 __all__ = ["__version__"]

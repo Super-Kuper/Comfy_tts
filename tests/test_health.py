@@ -24,6 +24,7 @@ def test_ready_when_volume_and_models_are_present(tmp_path: Path, setup) -> None
         "volume_mounted": True,
         "engine": "ready",
         "aligner": "ready",
+        "vad": "ready",
     }
 
 
@@ -34,6 +35,7 @@ def test_missing_aligner_file_is_starting(tmp_path: Path, setup) -> None:
     assert result["status"] == "starting"
     assert result["engine"] == "ready"
     assert result["aligner"] == "missing"
+    assert result["vad"] == "ready"
 
 
 def test_missing_volume_is_degraded(tmp_path: Path, setup) -> None:
@@ -43,6 +45,15 @@ def test_missing_volume_is_degraded(tmp_path: Path, setup) -> None:
     assert result["volume_mounted"] is False
     assert result["engine"] == "ready"
     assert result["aligner"] == "ready"
+    assert result["vad"] == "ready"
+
+
+def test_missing_vad_file_is_starting(tmp_path: Path, setup) -> None:
+    config, manifest, models_root = setup
+    (models_root / manifest.entry("vad").relative_path).unlink()
+    result = health_payload(replace(config, volume_root=_volume(tmp_path)), manifest)
+    assert result["status"] == "starting"
+    assert result["vad"] == "missing"
 
 
 def test_health_action_does_not_synthesize(tmp_path: Path, setup) -> None:
@@ -69,4 +80,5 @@ def test_health_action_does_not_synthesize(tmp_path: Path, setup) -> None:
         "volume_mounted": True,
         "engine": "ready",
         "aligner": "ready",
+        "vad": "ready",
     }

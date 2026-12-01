@@ -33,6 +33,7 @@ def setup(tmp_path: Path) -> tuple[Config, ModelManifest, Path]:
             "JOB_TIMEOUT_SECONDS": "2",
             "OUTPUT_INLINE_MAX_MB": "1",
             "OUTPUT_INLINE_BUDGET_MB": "2",
+            "REFERENCE_CACHE_DIR": str(tmp_path / "reference-cache"),
         }
     )
     return config, ModelManifest.load(manifest_path), models_root

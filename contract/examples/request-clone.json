@@ -9,15 +9,31 @@
         "url": "https://files.example/voice/reference-001.wav?X-Amz-Signature=example",
         "sha256": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
         "text": "Проверка голоса для клонирования.",
-        "language": "ru"
+        "language": "ru",
+        "prepared": false,
+        "accept_cut": true
       }
     },
     "speed": 1.0,
     "takes": 2,
     "seed": null,
-    "window": {"start": 1.2, "end": 3.4},
-    "render": {"sample_rate": 48000, "channels": 2, "format": "wav"},
-    "aligner": {"enabled": true, "word_timestamps": true}
+    "window": {
+      "start": 1.2,
+      "end": 3.4
+    },
+    "render": {
+      "sample_rate": 48000,
+      "channels": 2,
+      "format": "wav"
+    },
+    "aligner": {
+      "enabled": true,
+      "word_timestamps": true,
+      "trim": "safe"
+    }
   },
-  "policy": {"executionTimeout": 120000, "ttl": 3600000}
+  "policy": {
+    "executionTimeout": 120000,
+    "ttl": 3600000
+  }
 }

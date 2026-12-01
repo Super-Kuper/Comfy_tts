@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/tts-serverless/output.schema.json",
-  "title": "TTS serverless worker output (tts-serverless/v1.2)",
-  "description": "Result of one phrase job (contract tts-serverless/v1.2, worker 0.4.0): 1–2 takes (each with exactly one of audio_b64/audio_url), GigaAM word timestamps/WER and execution-fact telemetry. Additive v1.2 telemetry: normalization {version, applied}, stress_marks, pauses, and prosody {style_id, effective_rate, gain_db, pitch_semitones, sentence_pause_ms, whisper} when the input carried prosody. Existing voice_mode/reference_hash facts are unchanged.",
+  "title": "TTS serverless worker output (tts-serverless/v1.4)",
+  "description": "Result of one phrase job (contract tts-serverless/v1.4, worker 0.6.0): 1–2 takes (each with exactly one of audio_b64/audio_url), GigaAM-v3 CTC words/WER, execution-fact telemetry and optional trim facts for aligner.trim != off. v1.3 is additive: old v1.2 payloads/outputs remain valid; trim is absent when trim mode is off. v1.4 adds optional reference_cleanup (cleaned WAV URL/facts when VAD ran) and telemetry.reference_cleanup facts; prepared references and old payloads have no new fields.",
   "type": "object",
   "required": [
     "request_id",
@@ -114,6 +114,251 @@
             "minimum": 0,
             "maximum": 1,
             "description": "GigaAM-v3 word error rate against the normalized phrase; null when the aligner is disabled."
+          },
+          "trim": {
+            "type": "object",
+            "description": "v1.3 trim facts (present only when input.aligner.trim != off). applied=false is a visible warning: the WAV was not changed. head_extra is reported but never cut in v1.",
+            "required": [
+              "mode",
+              "applied",
+              "reason",
+              "cut_ms",
+              "prompt_end_ms",
+              "extra_words",
+              "head_extra",
+              "extra_duration_ms",
+              "coverage",
+              "confidence",
+              "wer",
+              "segments"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "warn",
+                  "safe",
+                  "trim"
+                ]
+              },
+              "applied": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cut_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "prompt_end_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "extra_words": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "start_ms",
+                    "end_ms",
+                    "segment_index"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "start_ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end_ms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "segment_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "head_extra": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "start_ms",
+                    "end_ms",
+                    "segment_index"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "start_ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end_ms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "segment_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "extra_duration_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "confidence": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "wer": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "segment_index",
+                    "applied",
+                    "reason",
+                    "cut_ms",
+                    "prompt_end_ms",
+                    "extra_words_count",
+                    "head_extra_count",
+                    "extra_duration_ms",
+                    "coverage",
+                    "confidence",
+                    "last_word_exact"
+                  ],
+                  "properties": {
+                    "segment_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cut_ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "prompt_end_ms": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "extra_words_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "head_extra_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "extra_duration_ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coverage": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "confidence": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "last_word_exact": {
+                      "type": "boolean"
+                    },
+                    "wer": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "wer_prompt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "wer_prompt": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "extra_words_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "head_extra_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
           }
         },
         "oneOf": [
@@ -169,7 +414,7 @@
             "null"
           ],
           "minLength": 1,
-          "description": "Version of the aligner that actually ran, e.g. gigaam-v3@2026-04; null when aligner.enabled=false."
+          "description": "Version of the aligner that actually ran, e.g. gigaam-v3-ctc@2026-12-01; null when aligner.enabled=false."
         },
         "model_hash": {
           "type": "string",
@@ -200,7 +445,7 @@
             "null"
           ],
           "pattern": "^[0-9a-f]{64}$",
-          "description": "Verified sha256 of the cloned voice reference (raw lowercase hex, same form as input.voice.reference.sha256 / media content_hash); null for preset mode."
+          "description": "Verified sha256 (lowercase hex) of the input file used for cloning: source on a first/source job, cleaned file on a prepared job; required when voice_mode=clone."
         },
         "normalization": {
           "type": "object",
@@ -288,6 +533,121 @@
             }
           },
           "additionalProperties": false
+        },
+        "aligner": {
+          "type": "object",
+          "description": "v1.3 fact (present only when input.aligner.trim != off): GigaAM CTC execution facts.",
+          "required": [
+            "version",
+            "model_hash",
+            "coverage",
+            "confidence"
+          ],
+          "properties": {
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model_hash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "coverage": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "confidence": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "reference_cleanup": {
+          "type": "object",
+          "description": "v1.4 fact: cleaned-reference facts without the URL; present exactly when output.reference_cleanup is present.",
+          "required": [
+            "sha256",
+            "duration_seconds",
+            "sample_rate",
+            "channels",
+            "params_hash",
+            "vad_version",
+            "pad_ms",
+            "trimmed_ms",
+            "tail_silence_ms",
+            "ends_at_speech",
+            "cut_policy",
+            "accepted_cut",
+            "speech_ratio"
+          ],
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "duration_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sample_rate": {
+              "type": "integer",
+              "minimum": 4000
+            },
+            "channels": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "params_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "vad_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pad_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "trimmed_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tail_silence_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ends_at_speech": {
+              "type": "boolean"
+            },
+            "cut_policy": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "warn",
+                "override"
+              ]
+            },
+            "accepted_cut": {
+              "type": "boolean"
+            },
+            "speech_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
         }
       },
       "allOf": [
@@ -316,6 +676,89 @@
         }
       ],
       "additionalProperties": true
+    },
+    "reference_cleanup": {
+      "type": "object",
+      "description": "v1.4: cleaned reference delivered to the API after the first source job (VAD ran or cache hit). Absent for prepared=true and preset voices.",
+      "required": [
+        "audio_url",
+        "sha256",
+        "duration_seconds",
+        "sample_rate",
+        "channels",
+        "params_hash",
+        "vad_version",
+        "pad_ms",
+        "trimmed_ms",
+        "tail_silence_ms",
+        "ends_at_speech",
+        "cut_policy",
+        "accepted_cut",
+        "speech_ratio"
+      ],
+      "properties": {
+        "audio_url": {
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "duration_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 4000
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "params_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "vad_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pad_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trimmed_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tail_silence_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ends_at_speech": {
+          "type": "boolean"
+        },
+        "cut_policy": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "warn",
+            "override"
+          ]
+        },
+        "accepted_cut": {
+          "type": "boolean"
+        },
+        "speech_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

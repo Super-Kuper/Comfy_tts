@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from .audio import AudioInfo
 from .config import Config
 from .errors import WorkerError
+from .vad import CleanedReference
 
 _MB = 1024 * 1024
 
@@ -65,7 +66,25 @@ class S3Storage:
     async def upload(self, data: bytes, content_type: str) -> str:
         return await asyncio.to_thread(self._upload_sync, data, content_type)
 
+    async def upload_cleanup(
+        self, data: bytes, source_sha256: str, params_hash: str
+    ) -> str:
+        """Идемпотентно загрузить cleaned WAV по детерминированному ключу."""
+
+        return await asyncio.to_thread(
+            self._upload_key_sync,
+            data,
+            "audio/wav",
+            f"reference-cleanup/{source_sha256}/{params_hash}.wav",
+        )
+
     def _upload_sync(self, data: bytes, content_type: str) -> str:
+        extension = ".wav" if content_type == "audio/wav" else ".flac"
+        return self._upload_key_sync(
+            data, content_type, f"audio/{uuid.uuid4().hex}{extension}"
+        )
+
+    def _upload_key_sync(self, data: bytes, content_type: str, key: str) -> str:
         config = self._config
         try:
             import boto3  # локальный импорт: тесты и handler без S3 не требуют boto3
@@ -80,8 +99,6 @@ class S3Storage:
                 region_name=config.s3_region,
                 use_ssl=config.s3_secure,
             )
-            extension = ".wav" if content_type == "audio/wav" else ".flac"
-            key = f"audio/{uuid.uuid4().hex}{extension}"
             client.put_object(
                 Bucket=config.s3_bucket,
                 Key=key,
@@ -99,4 +116,52 @@ class S3Storage:
             raise WorkerError("output_storage_failed", f"S3 upload: {exc}") from exc
 
 
-__all__ = ["AudioStorage", "S3Storage", "deliver_audio", "fits_inline"]
+async def deliver_reference_cleanup(
+    cleanup: CleanedReference,
+    config: Config,
+    storage: AudioStorage | None,
+) -> dict[str, Any]:
+    """Загрузить cleaned WAV и вернуть ``reference_cleanup``-объект контракта.
+
+    Ключ S3 детерминирован в ``S3Storage.upload_cleanup``; фейковый
+    ``AudioStorage`` без метода использует обычный ``upload``. Отсутствие
+    хранилища — видимый ``reference_cleanup_storage_missing``, не тихий пропуск.
+    """
+
+    if storage is None:
+        raise WorkerError(
+            "reference_cleanup_storage_missing",
+            "S3_* для reference_cleanup: cleaned WAV нужно отдать API по URL",
+        )
+    uploader = getattr(storage, "upload_cleanup", None)
+    if callable(uploader):
+        url = await uploader(cleanup.data, cleanup.source_sha256, cleanup.params_hash)
+    else:
+        url = await storage.upload(cleanup.data, "audio/wav")
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        raise WorkerError("output_storage_failed", f"хранилище вернуло не URL: {url!r}")
+    return {
+        "audio_url": url,
+        "sha256": cleanup.cleaned_sha256,
+        "duration_seconds": round(cleanup.duration_seconds, 3),
+        "sample_rate": cleanup.sample_rate,
+        "channels": cleanup.channels,
+        "params_hash": cleanup.params_hash,
+        "vad_version": cleanup.facts.as_dict()["version"],
+        "pad_ms": cleanup.pad_ms,
+        "trimmed_ms": cleanup.trimmed_ms,
+        "tail_silence_ms": cleanup.facts.tail_silence_ms,
+        "ends_at_speech": cleanup.facts.ends_at_speech,
+        "cut_policy": cleanup.cut_policy,
+        "accepted_cut": cleanup.accepted_cut,
+        "speech_ratio": round(cleanup.facts.speech_ratio, 4),
+    }
+
+
+__all__ = [
+    "AudioStorage",
+    "S3Storage",
+    "deliver_audio",
+    "deliver_reference_cleanup",
+    "fits_inline",
+]

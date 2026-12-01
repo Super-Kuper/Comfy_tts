@@ -9,12 +9,56 @@
       "channels": 2,
       "seed": null,
       "words": [
-        {"text": "Швы", "start_ms": 40, "end_ms": 230},
-        {"text": "затянуты", "start_ms": 240, "end_ms": 620},
-        {"text": "Следов", "start_ms": 700, "end_ms": 1020},
-        {"text": "нет", "start_ms": 1060, "end_ms": 1240}
+        {
+          "text": "Швы",
+          "start_ms": 40,
+          "end_ms": 230
+        },
+        {
+          "text": "затянуты",
+          "start_ms": 240,
+          "end_ms": 620
+        },
+        {
+          "text": "Следов",
+          "start_ms": 700,
+          "end_ms": 1020
+        },
+        {
+          "text": "нет",
+          "start_ms": 1060,
+          "end_ms": 1240
+        }
       ],
-      "wer": 0.0
+      "wer": 0.0,
+      "trim": {
+        "mode": "safe",
+        "applied": false,
+        "reason": "low_confidence",
+        "cut_ms": 0,
+        "prompt_end_ms": 1240,
+        "extra_words": [],
+        "head_extra": [],
+        "extra_duration_ms": 0,
+        "coverage": 0.95,
+        "confidence": 0.75,
+        "wer": 0.0,
+        "segments": [
+          {
+            "segment_index": 0,
+            "applied": false,
+            "reason": "low_confidence",
+            "cut_ms": 0,
+            "prompt_end_ms": 1240,
+            "extra_words_count": 0,
+            "head_extra_count": 0,
+            "extra_duration_ms": 0,
+            "coverage": 0.95,
+            "confidence": 0.75,
+            "last_word_exact": true
+          }
+        ]
+      }
     },
     {
       "take": 2,
@@ -24,10 +68,26 @@
       "channels": 2,
       "seed": null,
       "words": [
-        {"text": "Швы", "start_ms": 55, "end_ms": 235},
-        {"text": "затянуты", "start_ms": 250, "end_ms": 615},
-        {"text": "Следов", "start_ms": 690, "end_ms": 1005},
-        {"text": "нет", "start_ms": 1045, "end_ms": 1215}
+        {
+          "text": "Швы",
+          "start_ms": 55,
+          "end_ms": 235
+        },
+        {
+          "text": "затянуты",
+          "start_ms": 250,
+          "end_ms": 615
+        },
+        {
+          "text": "Следов",
+          "start_ms": 690,
+          "end_ms": 1005
+        },
+        {
+          "text": "нет",
+          "start_ms": 1045,
+          "end_ms": 1215
+        }
       ],
       "wer": 0.0
     }
@@ -35,11 +95,48 @@
   "telemetry": {
     "engine": "qwen3_tts",
     "engine_version": "qwen3-tts-12hz-1.7b@2026-01",
-    "aligner_version": "gigaam-v3@2026-04",
+    "aligner_version": "gigaam-v3-ctc@2026-12-01",
     "model_hash": "sha256:38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c",
     "gpu_seconds": 1.7,
     "license": "Apache-2.0",
     "voice_mode": "clone",
-    "reference_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f"
+    "reference_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+    "aligner": {
+      "version": "gigaam-v3-ctc@2026-12-01",
+      "model_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coverage": 0.95,
+      "confidence": 0.91
+    },
+    "reference_cleanup": {
+      "sha256": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+      "duration_seconds": 3.48,
+      "sample_rate": 24000,
+      "channels": 1,
+      "params_hash": "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+      "vad_version": "silero-vad-6.3@onnx",
+      "pad_ms": 500,
+      "trimmed_ms": 2400,
+      "tail_silence_ms": 700,
+      "ends_at_speech": false,
+      "cut_policy": "ok",
+      "accepted_cut": false,
+      "speech_ratio": 0.86
+    }
+  },
+  "reference_cleanup": {
+    "audio_url": "https://storage.example/reference-cleanup/3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f/4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a.wav?X-Amz-Signature=example",
+    "sha256": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+    "duration_seconds": 3.48,
+    "sample_rate": 24000,
+    "channels": 1,
+    "params_hash": "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+    "vad_version": "silero-vad-6.3@onnx",
+    "pad_ms": 500,
+    "trimmed_ms": 2400,
+    "tail_silence_ms": 700,
+    "ends_at_speech": false,
+    "cut_policy": "ok",
+    "accepted_cut": false,
+    "speech_ratio": 0.86
   }
 }

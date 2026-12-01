@@ -305,7 +305,7 @@ VALID_TAKE = {
 VALID_TELEMETRY = {
     "engine": "qwen3_tts",
     "engine_version": "qwen3-tts-12hz-1.7b@2026-01",
-    "aligner_version": "gigaam-v3@2026-04",
+    "aligner_version": "gigaam-v3-ctc@2026-12-01",
     "model_hash": "sha256:" + "f" * 64,
     "gpu_seconds": 1.7,
     "license": "Apache-2.0",
@@ -568,3 +568,150 @@ def test_health_response_shape() -> None:
     assert isinstance(payload["volume_mounted"], bool)
     assert payload["engine"] in {"ready", "missing"}
     assert payload["aligner"] in {"ready", "missing"}
+
+
+# --- v1.3 aligner.trim -------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "safe", "trim"])
+def test_aligner_trim_modes_are_valid(input_validator: Draft202012Validator, mode: str) -> None:
+    payload = _request_input()
+    payload["aligner"] = {"enabled": True, "word_timestamps": True, "trim": mode}
+    input_validator.validate({"input": payload})
+
+
+def test_aligner_trim_unknown_is_invalid(input_validator: Draft202012Validator) -> None:
+    payload = _request_input()
+    payload["aligner"] = {"enabled": True, "word_timestamps": True, "trim": "aggressive"}
+    _assert_invalid(input_validator, {"input": payload})
+
+
+def _trim_take() -> dict:
+    take = copy.deepcopy(VALID_TAKE)
+    take["trim"] = {
+        "mode": "safe",
+        "applied": True,
+        "reason": "extra_tail",
+        "cut_ms": 520,
+        "prompt_end_ms": 400,
+        "extra_words": [
+            {"text": "лишнее", "start_ms": 600, "end_ms": 760, "segment_index": 0}
+        ],
+        "head_extra": [],
+        "extra_duration_ms": 160,
+        "coverage": 0.95,
+        "confidence": 0.9,
+        "wer": 0.05,
+        "segments": [
+            {
+                "segment_index": 0,
+                "applied": True,
+                "reason": "extra_tail",
+                "cut_ms": 520,
+                "prompt_end_ms": 400,
+                "extra_words_count": 1,
+                "head_extra_count": 0,
+                "extra_duration_ms": 160,
+                "coverage": 0.95,
+                "confidence": 0.9,
+                "last_word_exact": True,
+            }
+        ],
+    }
+    return take
+
+
+def test_trim_take_is_valid(output_validator: Draft202012Validator) -> None:
+    output_validator.validate(_output(takes=[_trim_take()]))
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"mode": "aggressive"},
+        {"applied": "yes"},
+        {"cut_ms": -1},
+        {"prompt_end_ms": -1},
+        {"coverage": 1.5},
+        {"confidence": -0.1},
+        {"extra_words": [{"text": "x", "start_ms": 0, "end_ms": 1}]},
+        {"segments": [{"segment_index": 0}]},
+    ],
+)
+def test_trim_take_bad_values(output_validator: Draft202012Validator, patch: dict) -> None:
+    take = _trim_take()
+    take["trim"].update(patch)
+    _assert_invalid(output_validator, _output(takes=[take]))
+
+
+def test_telemetry_aligner_is_valid_and_optional(output_validator: Draft202012Validator) -> None:
+    telemetry = copy.deepcopy(VALID_TELEMETRY)
+    telemetry["aligner"] = {
+        "version": "gigaam-v3-ctc@2026-12-01",
+        "model_hash": "sha256:" + "a" * 64,
+        "coverage": 0.95,
+        "confidence": 0.9,
+    }
+    output_validator.validate(_output(telemetry=telemetry))
+
+
+# --- v1.4 prepared/accept_cut + reference_cleanup ---------------------------
+
+
+@pytest.mark.parametrize("prepared", [True, False])
+def test_reference_prepared_is_valid(input_validator: Draft202012Validator, prepared: bool) -> None:
+    payload = _request_input()
+    payload["voice"] = _clone_voice()
+    payload["voice"]["reference"]["prepared"] = prepared
+    payload["voice"]["reference"]["accept_cut"] = True
+    input_validator.validate({"input": payload})
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_reference_prepared_must_be_boolean(
+    input_validator: Draft202012Validator, value: object
+) -> None:
+    payload = _request_input()
+    reference = _clone_voice()
+    reference["reference"]["prepared"] = value
+    payload["voice"] = reference
+    _assert_invalid(input_validator, {"input": payload})
+
+
+def _cleanup_fact() -> dict:
+    return {
+        "sha256": "5b" * 32,
+        "duration_seconds": 3.48,
+        "sample_rate": 24000,
+        "channels": 1,
+        "params_hash": "4a" * 32,
+        "vad_version": "silero-vad-6.3@onnx",
+        "pad_ms": 500,
+        "trimmed_ms": 2400,
+        "tail_silence_ms": 700,
+        "ends_at_speech": False,
+        "cut_policy": "ok",
+        "accepted_cut": False,
+        "speech_ratio": 0.86,
+    }
+
+
+def test_reference_cleanup_is_valid_and_optional(output_validator: Draft202012Validator) -> None:
+    output_validator.validate(_output())
+    cleanup = {"audio_url": "https://storage.example/reference-cleanup/a/b.wav", **_cleanup_fact()}
+    output_validator.validate(_output(reference_cleanup=cleanup))
+
+
+@pytest.mark.parametrize("missing", ["audio_url", "sha256", "params_hash", "cut_policy"])
+def test_reference_cleanup_required_fields(
+    output_validator: Draft202012Validator, missing: str
+) -> None:
+    cleanup = {"audio_url": "https://storage.example/reference-cleanup/a/b.wav", **_cleanup_fact()}
+    cleanup.pop(missing)
+    _assert_invalid(output_validator, _output(reference_cleanup=cleanup))
+
+
+def test_telemetry_reference_cleanup_facts(output_validator: Draft202012Validator) -> None:
+    telemetry = copy.deepcopy(VALID_TELEMETRY)
+    telemetry["reference_cleanup"] = _cleanup_fact()
+    output_validator.validate(_output(telemetry=telemetry))

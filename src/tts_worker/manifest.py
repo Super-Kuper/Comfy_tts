@@ -1,4 +1,4 @@
-"""Pinned-манифест весов TTS-стенда (`models-manifest.txt`).
+"""Pinned-манифест весов TTS-стенда (`models-manifest.txt`, GigaAM-v3 CTC).
 
 Формат строки (tab-separated):
 
@@ -7,7 +7,8 @@
 role:
 * ``engine``  — веса TTS-движка: их sha256 становятся telemetry.model_hash,
   license — telemetry.license; ровно одна строка;
-* ``aligner`` — веса GigaAM-v3 (words/WER); ровно одна строка;
+* ``aligner`` — веса GigaAM-v3 CTC (forced alignment/words/WER); ровно одна строка;
+* ``vad``     — Silero VAD 6.3 ONNX для очистки референса; ровно одна строка;
 * ``support`` — config/tokenizer-файлы обеих моделей (0..n строк).
 
 URL обязан быть pinned на immutable commit Hugging Face
@@ -24,10 +25,10 @@ from pathlib import Path, PurePosixPath
 
 from .errors import WorkerError
 
-PIN_RE = re.compile(r"/resolve/([0-9a-f]{40})/")
+PIN_RE = re.compile(r"(?:/resolve/|/raw/|raw\.githubusercontent\.com/[^/]+/[^/]+/)([0-9a-f]{40})/")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 URL_RE = re.compile(r"^https://")
-ROLES = frozenset({"engine", "aligner", "support"})
+ROLES = frozenset({"engine", "aligner", "vad", "support"})
 
 _CACHE: dict[tuple[str, int, int], str] = {}
 
@@ -100,7 +101,13 @@ def parse_manifest(text: str) -> tuple[ModelFile, ...]:
             column.strip() for column in columns
         )
         path = _validate_path(raw_path, number)
-        if not URL_RE.match(url) or PIN_RE.search(url) is None or "/resolve/main/" in url:
+        if (
+            not URL_RE.match(url)
+            or PIN_RE.search(url) is None
+            or "/resolve/main/" in url
+            or "/resolve/master/" in url
+            or "/main/" in url
+        ):
             raise WorkerError(
                 "config_invalid",
                 f"models-manifest.txt:{number}: URL не запинен на commit: {url}",
@@ -124,7 +131,7 @@ def parse_manifest(text: str) -> tuple[ModelFile, ...]:
     paths = [entry.path for entry in entries]
     if len(paths) != len(set(paths)):
         raise WorkerError("config_invalid", "models-manifest.txt: дубликаты путей")
-    for role in ("engine", "aligner"):
+    for role in ("engine", "aligner", "vad"):
         count = sum(1 for entry in entries if entry.role == role)
         if count != 1:
             raise WorkerError(
@@ -135,7 +142,7 @@ def parse_manifest(text: str) -> tuple[ModelFile, ...]:
 
 
 class ModelManifest:
-    """Упорядоченный pinned-манифест с ролями engine/aligner/support."""
+    """Упорядоченный pinned-манифест с ролями engine/aligner/vad/support."""
 
     def __init__(self, entries: tuple[ModelFile, ...]) -> None:
         self._entries = entries

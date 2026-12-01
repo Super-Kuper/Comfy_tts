@@ -13,7 +13,7 @@ set -euo pipefail
 
 MODELS_ROOT="${MODELS_ROOT:-/runpod-volume/models}"
 MANIFEST="${MODELS_MANIFEST:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/models-manifest.txt}"
-PIN_RE='/resolve/[0-9a-f]{40}/'
+PIN_RE='(/resolve/|/raw/|raw\.githubusercontent\.com/[^/]+/[^/]+/)[0-9a-f]{40}/'
 SHA_RE='^[0-9a-f]{64}$'
 
 [ -r "${MANIFEST}" ] || { echo "populate-volume: манифест не читается: ${MANIFEST}" >&2; exit 1; }

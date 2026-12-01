@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/tts-serverless/input.schema.json",
-  "title": "TTS serverless worker input (tts-serverless/v1.2)",
-  "description": "RunPod serverless input (contract tts-serverless/v1.2, worker 0.4.0): one Russian phrase, voice/parameter snapshot and render/aligner settings. The worker loads the pinned Qwen3-TTS 1.7B Base model from its own image/volume and never receives a model choice. Voice is either a clone reference (url/sha256/text/language) or the additive-compatible preset shape (unsupported on Base). Optional `prosody` carries the explicit DSP parameters of a style already resolved by the service (no instruct/emotional styles in variant A). `text` may carry author markup: `+` before a Cyrillic stressed vowel and `[[pause:<seconds>]]` markers; the `[[style:<id>]]` tag is stripped by the service and is not part of this contract.",
+  "title": "TTS serverless worker input (tts-serverless/v1.4)",
+  "description": "RunPod serverless input (contract tts-serverless/v1.4, worker 0.6.0): one Russian phrase, voice/parameter snapshot and render/aligner settings. The worker loads the pinned Qwen3-TTS 1.7B Base model from its own image/volume and never receives a model choice. Voice is either a clone reference (url/sha256/text/language) or the additive-compatible preset shape (unsupported on Base). Optional `prosody` carries the explicit DSP parameters of a style already resolved by the service (no instruct/emotional styles in variant A). `text` may carry author markup: `+` before a Cyrillic stressed vowel and `[[pause:<seconds>]]` markers; the `[[style:<id>]]` tag is stripped by the service and is not part of this contract. v1.3 adds the optional aligner.trim mode: off|warn|safe|trim. Absent trim keeps the old v1.2 path (off); the service sends safe explicitly. v1.4 adds additive voice.reference.prepared (cleaned file, skip VAD) and accept_cut (override the <50 ms cut policy) plus top-level output.reference_cleanup.",
   "type": "object",
   "required": [
     "input"
@@ -103,6 +103,14 @@
                         "ru"
                       ],
                       "description": "Reference language; the product voices are Russian."
+                    },
+                    "prepared": {
+                      "type": "boolean",
+                      "description": "v1.4: true means the reference file is already cleaned; the worker decodes it and does not run Silero VAD/cache. Absent = false (old v1.2/v1.3 payload)."
+                    },
+                    "accept_cut": {
+                      "type": "boolean",
+                      "description": "v1.4: explicit permission to use a reference whose speech reaches the end (tail < 50 ms); the worker reports cut_policy=override. Absent = false."
                     }
                   },
                   "additionalProperties": false
@@ -200,10 +208,20 @@
             "word_timestamps": {
               "type": "boolean",
               "description": "Return word timestamps. Default true. With enabled=true and false: WER is still measured, words are [] (aligner runs, timings omitted)."
+            },
+            "trim": {
+              "type": "string",
+              "enum": [
+                "off",
+                "warn",
+                "safe",
+                "trim"
+              ],
+              "description": "v1.3 trim mode. off = no trim (old v1.2 payload when absent); warn = facts only, WAV unchanged; safe = high-confidence cut with warn fallback; trim = manual experiment without gates. The service sends safe explicitly; absent keeps the old path."
             }
           },
           "additionalProperties": false,
-          "description": "Optional; defaults are {\"enabled\": true, \"word_timestamps\": true}."
+          "description": "Optional; defaults are {\"enabled\": true, \"word_timestamps\": true}; trim absent = off (v1.2 compatibility)."
         },
         "prosody": {
           "type": "object",

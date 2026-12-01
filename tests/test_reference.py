@@ -35,6 +35,7 @@ def _voice(**reference_overrides: object) -> dict:
         "sha256": REFERENCE_SHA,
         "text": "Проверка голоса для клонирования.",
         "language": "ru",
+        "prepared": True,
     }
     reference.update(reference_overrides)
     return {"mode": "clone", "reference": reference}

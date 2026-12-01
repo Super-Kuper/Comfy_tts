@@ -61,6 +61,8 @@ class Config:
     output_inline_max_mb: float = 14.0
     output_inline_budget_mb: float = 20.0
     output_url_ttl_seconds: int = 86400
+    reference_cache_dir: Path = Path("/runpod-volume/reference-cache")
+    reference_cache_max_mb: float = 1024.0
     s3_endpoint: str | None = None
     s3_access_key: str | None = None
     s3_secret_key: str | None = None
@@ -101,6 +103,15 @@ class Config:
             output_inline_max_mb=_number(source, "OUTPUT_INLINE_MAX_MB", 14.0),
             output_inline_budget_mb=_number(source, "OUTPUT_INLINE_BUDGET_MB", 20.0),
             output_url_ttl_seconds=_integer(source, "OUTPUT_URL_TTL_SECONDS", 86400),
+            reference_cache_dir=Path(
+                source.get(
+                    "REFERENCE_CACHE_DIR",
+                    str(volume_root / "reference-cache"),
+                )
+            ),
+            reference_cache_max_mb=_number(
+                source, "REFERENCE_CACHE_MAX_MB", 1024.0
+            ),
             s3_endpoint=source.get("S3_ENDPOINT") or None,
             s3_access_key=source.get("S3_ACCESS_KEY") or None,
             s3_secret_key=source.get("S3_SECRET_KEY") or None,

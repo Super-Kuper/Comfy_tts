@@ -87,6 +87,7 @@ def _clone_job(**input_overrides) -> dict:
             "sha256": REFERENCE_SHA,
             "text": "Проверка голоса для клонирования.",
             "language": "ru",
+            "prepared": True,
         },
     }
     job["input"].update(input_overrides)
@@ -121,7 +122,7 @@ def _prosody(**overrides) -> dict:
 class _PerSegmentAligner:
     """Аллергейт GigaAM: WER/слова зависят от сегмента (проверка агрегата)."""
 
-    aligner_version = "gigaam-v3@fake"
+    aligner_version = "gigaam-v3-ctc@fake"
 
     def __init__(self, wer_by_text: dict[str, float], words_by_text: dict[str, int] | None = None):
         self._wer_by_text = wer_by_text

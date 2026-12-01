@@ -1,10 +1,10 @@
 """Health-ответ воркера (`contract/worker-contract.md` §3).
 
 Проверка не грузит модели и не запускает синтез: только наличие тома
-``VOLUME_ROOT`` и pinned-файлов engine/aligner на нём (наличие, без хеширования).
+``VOLUME_ROOT`` и pinned-файлов engine/aligner/vad на нём (наличие, без хеширования).
 
 Статусы (документированы в контракте):
-- ``status=ok`` — том смонтирован и оба pinned-файла (engine/aligner) на месте;
+- ``status=ok`` — том смонтирован и все pinned-файлы (engine/aligner/vad) на месте;
 - ``starting`` — том смонтирован, но файлы ещё не докачаны (populate-volume:
   нормальное transient-состояние холодного старта);
 - ``degraded`` — тома нет.
@@ -31,15 +31,16 @@ def _role_status(config: Config, manifest: ModelManifest, role: str) -> str:
 
 
 def health_payload(config: Config, manifest: ModelManifest) -> dict[str, Any]:
-    """Собрать ``{status, volume_mounted, engine, aligner}`` без синтеза."""
+    """Собрать ``{status, volume_mounted, engine, aligner, vad}`` без синтеза."""
 
     volume_mounted = Path(config.volume_root).is_dir()
     engine = _role_status(config, manifest, "engine")
     aligner = _role_status(config, manifest, "aligner")
+    vad = _role_status(config, manifest, "vad")
 
     if not volume_mounted:
         status = "degraded"
-    elif engine == "ready" and aligner == "ready":
+    elif engine == "ready" and aligner == "ready" and vad == "ready":
         status = "ok"
     else:
         status = "starting"
@@ -49,6 +50,7 @@ def health_payload(config: Config, manifest: ModelManifest) -> dict[str, Any]:
         "volume_mounted": volume_mounted,
         "engine": engine,
         "aligner": aligner,
+        "vad": vad,
     }
 
 

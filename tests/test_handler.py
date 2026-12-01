@@ -94,6 +94,7 @@ def _clone_job(**reference_overrides) -> dict:
         "sha256": REFERENCE_SHA,
         "text": "Проверка голоса для клонирования.",
         "language": "ru",
+        "prepared": True,
     }
     reference.update(reference_overrides)
     job = _job()
@@ -144,7 +145,7 @@ def test_success_returns_takes_words_and_execution_telemetry(setup) -> None:
     telemetry = result["telemetry"]
     assert telemetry["engine"] == "qwen3_tts"
     assert telemetry["engine_version"] == "qwen3-tts-12hz-1.7b@fake"
-    assert telemetry["aligner_version"] == "gigaam-v3@fake"
+    assert telemetry["aligner_version"] == "gigaam-v3-ctc@fake"
     assert telemetry["model_hash"] == "sha256:" + model_sha("qwen3-tts-1.7b/model.safetensors")
     assert telemetry["gpu_seconds"] == pytest.approx(1.7)
     assert telemetry["license"] == "Apache-2.0"
@@ -309,11 +310,11 @@ def test_worker_cannot_be_given_a_model_choice(setup) -> None:
 
 def test_engine_and_versions_come_from_execution(setup) -> None:
     engine = FakeEngine(engine_version="qwen3-tts-12hz-1.7b@from-image")
-    aligner = FakeAligner(aligner_version="gigaam-v3@from-image")
+    aligner = FakeAligner(aligner_version="gigaam-v3-ctc@from-image")
     handler, _engine, _aligner, _normalizer = _handler(setup, engine=engine, aligner=aligner)
     result = _run(handler(_job()))
     assert result["telemetry"]["engine_version"] == "qwen3-tts-12hz-1.7b@from-image"
-    assert result["telemetry"]["aligner_version"] == "gigaam-v3@from-image"
+    assert result["telemetry"]["aligner_version"] == "gigaam-v3-ctc@from-image"
     assert result["telemetry"]["model_hash"] == "sha256:" + model_sha(
         "qwen3-tts-1.7b/model.safetensors"
     )
@@ -325,7 +326,7 @@ def test_engine_and_versions_come_from_execution(setup) -> None:
 def test_aligner_disabled_skips_words_wer_and_aligner_model(setup) -> None:
     _config, _manifest, models_root = setup
     # aligner не исполняется — его веса не проверяются (job не должен упасть).
-    (models_root / "gigaam-v3" / "pytorch_model.bin").unlink()
+    (models_root / "gigaam-v3-ctc" / "pytorch_model.bin").unlink()
     handler, _engine, aligner, _normalizer = _handler(setup)
     result = _run(handler(_job(aligner={"enabled": False, "word_timestamps": True})))
     take = result["takes"][0]
@@ -343,7 +344,7 @@ def test_word_timestamps_false_keeps_wer_but_omits_words(setup) -> None:
     assert take["words"] == []
     assert take["wer"] == 0.0
     assert aligner.calls, "WER меряется — aligner обязан исполниться"
-    assert result["telemetry"]["aligner_version"] == "gigaam-v3@fake"
+    assert result["telemetry"]["aligner_version"] == "gigaam-v3-ctc@fake"
 
 
 # --- Модели на томе ----------------------------------------------------------
@@ -370,7 +371,7 @@ def test_engine_hash_mismatch_is_provision_hash_mismatch(setup) -> None:
 
 def test_aligner_hash_mismatch_is_provision_hash_mismatch(setup) -> None:
     _config, _manifest, models_root = setup
-    (models_root / "gigaam-v3" / "pytorch_model.bin").write_bytes(b"tampered")
+    (models_root / "gigaam-v3-ctc" / "pytorch_model.bin").write_bytes(b"tampered")
     handler, _engine, _aligner, _normalizer = _handler(setup)
     with pytest.raises(WorkerError) as error:
         _run(handler(_job()))

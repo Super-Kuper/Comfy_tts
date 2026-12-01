@@ -9,8 +9,8 @@
 #
 # Сборка и публикация:
 #   docker build -f docker/Dockerfile.base \
-#     -t crappytackle/tts-serverless-base:0.3.4 .
-#   docker push crappytackle/tts-serverless-base:0.3.4
+#     -t crappytackle/tts-serverless-base:0.3.5 .
+#   docker push crappytackle/tts-serverless-base:0.3.5
 #
 # Размер: ~4.2 ГБ сжатой базы PyTorch/CUDA + слой зависимостей. Веса модели
 # сюда НЕ входят: они лежат на network volume (`/runpod-volume/models`).
@@ -47,10 +47,11 @@ RUN set -eux; \
     "${py}" -m pip install --no-cache-dir \
         "transformers==4.57.3" "accelerate==1.12.0" "einops>=0.8,<0.9" \
         "numpy>=1.26,<3" "soundfile==0.13.1" "librosa==0.11.0" \
-        "sox>=1.4" "onnxruntime>=1.17"; \
+        "sox>=1.4" "onnxruntime>=1.17" \
+        "hydra-core==1.3.2" "omegaconf==2.3.0" "sentencepiece==0.2.0"; \
     "${py}" -m pip install --no-cache-dir --no-deps "qwen-tts==0.1.1"; \
     if ! "${py}" -c "import torchaudio" >/dev/null 2>&1; then \
         "${py}" -m pip install --no-cache-dir --no-deps "torchaudio==2.7.1"; \
     fi; \
-    "${py}" -c "import librosa, soundfile, transformers; from qwen_tts import Qwen3TTSModel; print('model runtime ok')"; \
+    "${py}" -c "import librosa, soundfile, transformers, omegaconf, hydra, sentencepiece; from qwen_tts import Qwen3TTSModel; print('model runtime ok')"; \
     "${py}" -c "import boto3, httpx, jsonschema, runpod; print('worker deps ok')"

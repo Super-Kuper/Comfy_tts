@@ -29,8 +29,9 @@ PIN = "a" * 40
 MODELS: dict[str, tuple[str, str, str]] = {
     "qwen3-tts-1.7b/model.safetensors": ("qwen3-tts-12hz-1.7b@2026-01", "Apache-2.0", "engine"),
     "qwen3-tts-1.7b/config.json": ("qwen3-tts-12hz-1.7b@2026-01", "Apache-2.0", "support"),
-    "gigaam-v3/pytorch_model.bin": ("gigaam-v3@2026-04", "MIT", "aligner"),
-    "gigaam-v3/config.json": ("gigaam-v3@2026-04", "MIT", "support"),
+    "gigaam-v3-ctc/pytorch_model.bin": ("gigaam-v3-ctc@2026-12-01", "MIT", "aligner"),
+    "gigaam-v3-ctc/config.json": ("gigaam-v3-ctc@2026-12-01", "MIT", "support"),
+    "silero-vad/silero_vad.onnx": ("silero-vad-6.3@onnx", "MIT", "vad"),
 }
 
 
@@ -143,13 +144,27 @@ class FakeAligner:
     def __init__(
         self,
         *,
-        aligner_version: str = "gigaam-v3@fake",
+        aligner_version: str = "gigaam-v3-ctc@fake",
         words: Sequence[WordTiming] | None = None,
         wer: float | None = 0.0,
+        prompt_end_ms: int | None = None,
+        extra_words: Sequence[WordTiming] = (),
+        head_extra: Sequence[WordTiming] = (),
+        coverage: float | None = None,
+        confidence: float | None = None,
+        token_count: int = 0,
+        last_word_exact: bool = False,
     ) -> None:
         self.aligner_version = aligner_version
         self._words = words
         self.wer = wer
+        self._prompt_end_ms = prompt_end_ms
+        self._extra_words = tuple(extra_words)
+        self._head_extra = tuple(head_extra)
+        self._coverage = coverage
+        self._confidence = confidence
+        self._token_count = token_count
+        self._last_word_exact = last_word_exact
         self.calls: list[dict[str, Any]] = []
 
     def word_timestamps(self, audio: bytes, text: str, *, language: str) -> Alignment:
@@ -161,7 +176,17 @@ class FakeAligner:
                 WordTiming(text=word, start_ms=40 + 160 * index, end_ms=200 + 160 * index)
                 for index, word in enumerate(text.split()[:4])
             )
-        return Alignment(words=words, wer=self.wer)
+        return Alignment(
+            words=words,
+            wer=self.wer,
+            prompt_end_ms=self._prompt_end_ms,
+            extra_words=self._extra_words,
+            head_extra=self._head_extra,
+            coverage=self._coverage,
+            confidence=self._confidence,
+            token_count=self._token_count,
+            last_word_exact=self._last_word_exact,
+        )
 
 
 class FakeNormalizer:
@@ -190,10 +215,20 @@ class FakeStorage:
 
     def __init__(self) -> None:
         self.uploads: list[tuple[bytes, str]] = []
+        self.cleanup_uploads: list[tuple[bytes, str, str]] = []
 
     async def upload(self, data: bytes, content_type: str) -> str:
         self.uploads.append((data, content_type))
         return f"https://storage.example/voiceover/take-{len(self.uploads)}.wav?signature=test"
+
+    async def upload_cleanup(
+        self, data: bytes, source_sha256: str, params_hash: str
+    ) -> str:
+        self.cleanup_uploads.append((data, source_sha256, params_hash))
+        return (
+            "https://storage.example/reference-cleanup/"
+            f"{source_sha256}/{params_hash}.wav?signature=test"
+        )
 
 
 class FakeClock:
@@ -278,4 +313,69 @@ class FakeReferenceDecoder:
             pcm=self.pcm,
             sample_rate=self.sample_rate,
             duration_seconds=self.duration_seconds,
+        )
+
+
+class FakeVad:
+    """Подменяет Silero VAD: cleaned WAV + факты, запись вызовов."""
+
+    def __init__(
+        self,
+        *,
+        cleaned_bytes: bytes | None = None,
+        tail_silence_ms: int = 700,
+        speech_ms: int = 2000,
+        duration_ms: int = 2700,
+        error: Exception | None = None,
+    ) -> None:
+        self._cleaned_bytes = cleaned_bytes or wav_bytes(
+            2.5, sample_rate=24000, channels=1
+        )
+        self._tail_silence_ms = tail_silence_ms
+        self._speech_ms = speech_ms
+        self._duration_ms = duration_ms
+        self._error = error
+        self.calls: list[dict[str, Any]] = []
+
+    def clean(self, data: bytes, filename: str | None, *, accept_cut: bool = False):
+        from tts_worker.reference import sha256_bytes
+        from tts_worker.vad import (
+            CleanedReference,
+            SpeechIsland,
+            VadFacts,
+            cleanup_params,
+            cleanup_params_hash,
+        )
+
+        self.calls.append(
+            {"data": data, "filename": filename, "accept_cut": accept_cut}
+        )
+        if self._error is not None:
+            raise self._error
+        source_sha = sha256_bytes(data)
+        cleaned_sha = sha256_bytes(self._cleaned_bytes)
+        facts = VadFacts(
+            duration_ms=self._duration_ms,
+            speech_ms=self._speech_ms,
+            speech_ratio=self._speech_ms / max(1, self._duration_ms),
+            tail_silence_ms=self._tail_silence_ms,
+            ends_at_speech=self._tail_silence_ms < 150,
+            islands=(
+                SpeechIsland(start_ms=0, end_ms=self._speech_ms),
+            ),
+        )
+        return CleanedReference(
+            data=self._cleaned_bytes,
+            duration_seconds=2.5,
+            sample_rate=24000,
+            channels=1,
+            facts=facts,
+            trimmed_ms=self._speech_ms,
+            pad_ms=500,
+            source_sha256=source_sha,
+            cleaned_sha256=cleaned_sha,
+            params_hash=cleanup_params_hash(source_sha, accept_cut=accept_cut),
+            params=cleanup_params(accept_cut=accept_cut),
+            cut_policy="ok",
+            accepted_cut=accept_cut,
         )

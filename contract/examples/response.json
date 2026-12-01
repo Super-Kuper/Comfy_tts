@@ -67,11 +67,17 @@
   "telemetry": {
     "engine": "qwen3_tts",
     "engine_version": "qwen3-tts-12hz-1.7b@2026-01",
-    "aligner_version": "gigaam-v3@2026-04",
+    "aligner_version": "gigaam-v3-ctc@2026-12-01",
     "model_hash": "sha256:38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c",
     "gpu_seconds": 1.7,
     "license": "Apache-2.0",
     "voice_mode": "preset",
-    "reference_hash": null
+    "reference_hash": null,
+    "aligner": {
+      "version": "gigaam-v3-ctc@2026-12-01",
+      "model_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coverage": 0.95,
+      "confidence": 0.91
+    }
   }
 }
