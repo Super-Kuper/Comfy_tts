@@ -679,9 +679,8 @@
     },
     "reference_cleanup": {
       "type": "object",
-      "description": "v1.4: cleaned reference delivered to the API after the first source job (VAD ran or cache hit). Absent for prepared=true and preset voices.",
+      "description": "v1.4: cleaned reference delivered to the API after the first source job (VAD ran or cache hit). Exactly one of audio_b64/audio_url; inline is used when the cleaned WAV fits the output limits. Absent for prepared=true and preset voices.",
       "required": [
-        "audio_url",
         "sha256",
         "duration_seconds",
         "sample_rate",
@@ -756,9 +755,25 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "audio_b64": {
+          "type": "string",
+          "description": "Base64 cleaned WAV; used when the file fits inline limits (typical reference ≤15 s 24 kHz mono)."
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "audio_b64"
+          ]
+        },
+        {
+          "required": [
+            "audio_url"
+          ]
+        }
+      ]
     }
   },
   "additionalProperties": false

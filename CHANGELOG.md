@@ -4,6 +4,19 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии —
 [SemVer](https://semver.org/lang/ru/).
 
+## [0.6.2] — 2026-12-01
+
+Cleaned-референс inline без обязательного S3.
+
+### Исправлено
+
+- `deliver_reference_cleanup` отдаёт `reference_cleanup.audio_b64`, если
+  cleaned WAV влезает в inline-лимиты (типичный референс), как takes v1.2.
+  S3 нужен только для файлов больше лимитов; ошибка
+  `reference_cleanup_storage_missing` больше не блокирует первый job без S3.
+- Контракт v1.4: `reference_cleanup` — ровно один из `audio_b64`/`audio_url`.
+- Версия воркера `0.6.2`.
+
 ## [0.6.1] — 2026-12-01
 
 Исправление образа: FFmpeg для Silero VAD.

@@ -79,12 +79,13 @@ def test_source_job_returns_cleanup_and_telemetry(setup, tmp_path) -> None:
 
     assert len(vad.calls) == 1
     cleanup = result["reference_cleanup"]
-    assert cleanup["audio_url"].startswith("https://storage.example/reference-cleanup/")
+    assert cleanup["audio_b64"]
+    assert "audio_url" not in cleanup
     assert cleanup["cut_policy"] == "ok"
     assert cleanup["accepted_cut"] is False
     assert cleanup["vad_version"] == "silero-vad-6.3@onnx"
     assert cleanup["duration_seconds"] == pytest.approx(2.5)
-    assert storage.cleanup_uploads and storage.cleanup_uploads[0][1] == REFERENCE_SHA
+    assert storage.cleanup_uploads == []
     assert result["telemetry"]["reference_hash"] == REFERENCE_SHA
     assert result["telemetry"]["reference_cleanup"]["sha256"] == cleanup["sha256"]
     assert "audio_url" not in result["telemetry"]["reference_cleanup"]
@@ -101,9 +102,9 @@ def test_second_source_job_uses_cache_but_still_delivers_cleanup(setup, tmp_path
 
     assert len(vad.calls) == 1, "кэш обязан исключить второй VAD"
     assert first["reference_cleanup"]["sha256"] == second["reference_cleanup"]["sha256"]
-    # cleaned отдаётся всегда, даже из кэша; S3-ключ детерминирован.
-    assert len(storage.cleanup_uploads) == 2
-    assert storage.cleanup_uploads[0][1:] == storage.cleanup_uploads[1][1:]
+    # cleaned отдаётся всегда, даже из кэша; typical cleaned WAV идёт inline.
+    assert first["reference_cleanup"]["audio_b64"] == second["reference_cleanup"]["audio_b64"]
+    assert storage.cleanup_uploads == []
 
 
 def test_prepared_job_has_no_cleanup_and_no_vad(setup, tmp_path) -> None:
@@ -154,10 +155,13 @@ def test_cut_50_to_150_is_warn(setup, tmp_path) -> None:
     assert result["reference_cleanup"]["ends_at_speech"] is True
 
 
-def test_cleanup_without_storage_fails_visibly(setup, tmp_path) -> None:
+def test_cleanup_without_storage_is_inline(setup, tmp_path) -> None:
+    """Cleaned WAV fits inline, поэтому S3 для reference_cleanup не обязателен."""
+
     handler = _handler(
         setup, storage=None, vad=FakeVad(tail_silence_ms=700), cache=_cache(tmp_path)
     )
-    with pytest.raises(WorkerError) as error:
-        _run(handler(_job()))
-    assert error.value.code == "reference_cleanup_storage_missing"
+    result = _run(handler(_job()))
+    cleanup = result["reference_cleanup"]
+    assert cleanup["audio_b64"]
+    assert "audio_url" not in cleanup

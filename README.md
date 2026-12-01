@@ -11,7 +11,7 @@ and caches the reference with **Silero VAD 6.3** on the worker, and returns
 audio plus execution-fact telemetry. It does not choose a model or a style (the model
 is the image/volume; the style is resolved by the service), ships no weights and
 has no external AI APIs at runtime. Contract: **`tts-serverless/v1.4`** (worker
-**0.6.1**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
+**0.6.2**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
 [`contract/worker-contract.md`](contract/worker-contract.md).
 Platform plans: `docs/tasks/2026-11-16-audio-sfx-tts.md` §4.1/§7.2 and
 `docs/tasks/2026-11-18-voice-prosody.md` (variant A: Base + DSP) in the
@@ -49,8 +49,8 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    does `FROM` it and `COPY` the worker code. This keeps Hub builds inside the
    30-minute `docker build` limit:
    ```bash
-   docker build -t crappytackle/tts-serverless:0.6.1 .
-   docker push crappytackle/tts-serverless:0.6.1
+   docker build -t crappytackle/tts-serverless:0.6.2 .
+   docker push crappytackle/tts-serverless:0.6.2
    ```
    Rebuild/push the base only when dependencies change:
    ```bash
@@ -60,7 +60,7 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    (CUDA/PyTorch 2.7.1, `qwen-tts==0.1.1`, `transformers==4.57.3`,
    `soundfile`, `librosa`). No model weights are baked into the image — they
    stay on the network volume. A ready-to-use worker image is also published
-   as `crappytackle/tts-serverless:0.6.1`; an endpoint can point at it directly,
+   as `crappytackle/tts-serverless:0.6.2`; an endpoint can point at it directly,
    bypassing Hub builds.
 4. **Publish on RunPod Hub (optional).** The Hub listing metadata is
    [`.runpod/hub.json`](.runpod/hub.json) (40 GB container disk; GPU pools
@@ -159,7 +159,8 @@ Result: `request_id` echo, 1–2 takes (each with exactly one of `audio_b64` /
 `reference_hash`, the v1.2 facts `normalization {version, applied}`,
 `stress_marks`, `pauses`, `prosody` when the input carried it, the v1.3 `aligner` facts when `aligner.trim != off`, and
 the v1.4 `reference_cleanup` facts when the worker cleaned the source; the
-top-level `reference_cleanup` carries the cleaned WAV URL for the API. Empty/broken audio, a different take count or a missing
+top-level `reference_cleanup` carries the cleaned WAV inline (`audio_b64`) or,
+for oversized files, an S3 `audio_url`. Empty/broken audio, a different take count or a missing
 fact is an error, never a success. On the pinned Base image `voice.mode=preset`
 fails visibly with `voice_mode_unsupported`. Full details and error codes:
 [contract](contract/worker-contract.md). Examples:
@@ -230,10 +231,10 @@ cached on the network volume at
 `reference-cache/<sha[:2]>/<sha>/<params_hash>.wav` + `.json`. A cache hit skips
 VAD. The cleaned WAV is uploaded to S3 under the deterministic key
 `reference-cleanup/<sha>/<params_hash>.wav` and returned as
-`output.reference_cleanup {audio_url, sha256, duration_seconds, sample_rate,
+`output.reference_cleanup {audio_b64|audio_url, sha256, duration_seconds, sample_rate,
 channels, params_hash, vad_version, pad_ms, trimmed_ms, tail_silence_ms,
 ends_at_speech, cut_policy, accepted_cut, speech_ratio}`;
-`telemetry.reference_cleanup` repeats the facts without the URL.
+`telemetry.reference_cleanup` repeats the facts without the audio.
 
 Cut policy: `tail_silence_ms < 50` fails `voiceover_reference_cut` unless
 `accept_cut=true` (`cut_policy=override`), `50–150` is `warn`, `>=150` is `ok`.

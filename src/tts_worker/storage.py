@@ -121,27 +121,15 @@ async def deliver_reference_cleanup(
     config: Config,
     storage: AudioStorage | None,
 ) -> dict[str, Any]:
-    """Загрузить cleaned WAV и вернуть ``reference_cleanup``-объект контракта.
+    """Вернуть ``reference_cleanup``: inline base64 или presigned S3 URL.
 
-    Ключ S3 детерминирован в ``S3Storage.upload_cleanup``; фейковый
-    ``AudioStorage`` без метода использует обычный ``upload``. Отсутствие
-    хранилища — видимый ``reference_cleanup_storage_missing``, не тихий пропуск.
+    Cleaned WAV обычно small (≤ 15 с 24 кГц mono) и отдаётся inline, как
+    takes в v1.2; S3 нужен только если файл не влезает в inline-лимиты.
+    Отсутствие хранилища для большого файла — видимый
+    ``reference_cleanup_storage_missing``, не тихий пропуск.
     """
 
-    if storage is None:
-        raise WorkerError(
-            "reference_cleanup_storage_missing",
-            "S3_* для reference_cleanup: cleaned WAV нужно отдать API по URL",
-        )
-    uploader = getattr(storage, "upload_cleanup", None)
-    if callable(uploader):
-        url = await uploader(cleanup.data, cleanup.source_sha256, cleanup.params_hash)
-    else:
-        url = await storage.upload(cleanup.data, "audio/wav")
-    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-        raise WorkerError("output_storage_failed", f"хранилище вернуло не URL: {url!r}")
-    return {
-        "audio_url": url,
+    payload = {
         "sha256": cleanup.cleaned_sha256,
         "duration_seconds": round(cleanup.duration_seconds, 3),
         "sample_rate": cleanup.sample_rate,
@@ -156,6 +144,23 @@ async def deliver_reference_cleanup(
         "accepted_cut": cleanup.accepted_cut,
         "speech_ratio": round(cleanup.facts.speech_ratio, 4),
     }
+    if fits_inline(cleanup.data, config):
+        payload["audio_b64"] = base64.b64encode(cleanup.data).decode("ascii")
+        return payload
+    if storage is None:
+        raise WorkerError(
+            "reference_cleanup_storage_missing",
+            "cleaned WAV не влезает в inline-лимиты, а S3_* не настроены",
+        )
+    uploader = getattr(storage, "upload_cleanup", None)
+    if callable(uploader):
+        url = await uploader(cleanup.data, cleanup.source_sha256, cleanup.params_hash)
+    else:
+        url = await storage.upload(cleanup.data, "audio/wav")
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        raise WorkerError("output_storage_failed", f"хранилище вернуло не URL: {url!r}")
+    payload["audio_url"] = url
+    return payload
 
 
 __all__ = [

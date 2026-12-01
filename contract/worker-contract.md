@@ -267,7 +267,7 @@ response.
         "confidence": 0.9, "last_word_exact": true}]
     }
   }],
-  "reference_cleanup": {"audio_url": "https://storage.example/reference-cleanup/<sha>/<params_hash>.wav", "sha256": "<64 hex>", "duration_seconds": 3.48, "sample_rate": 24000, "channels": 1, "params_hash": "<64 hex>", "vad_version": "silero-vad-6.3@onnx", "pad_ms": 500, "trimmed_ms": 2400, "tail_silence_ms": 700, "ends_at_speech": false, "cut_policy": "ok", "accepted_cut": false, "speech_ratio": 0.86},
+  "reference_cleanup": {"audio_b64": "<base64 cleaned WAV>", "sha256": "<64 hex>", "duration_seconds": 3.48, "sample_rate": 24000, "channels": 1, "params_hash": "<64 hex>", "vad_version": "silero-vad-6.3@onnx", "pad_ms": 500, "trimmed_ms": 2400, "tail_silence_ms": 700, "ends_at_speech": false, "cut_policy": "ok", "accepted_cut": false, "speech_ratio": 0.86},
   "telemetry": {
     "engine": "qwen3_tts",
     "engine_version": "qwen3-tts-12hz-1.7b@2026-01",
@@ -330,7 +330,7 @@ response.
 | `stress_marks` | v1.2 fact: number of author `+` marks converted to U+0301 (0 when none). |
 | `pauses` | v1.2 fact: author `[[pause:<seconds>]]` values in text order. Sentence pauses are not duplicated here — they are covered by `prosody.sentence_pause_ms`. |
 | `prosody` | v1.2 fact (only when input `prosody` was sent): `{style_id, effective_rate, gain_db, pitch_semitones, sentence_pause_ms, whisper}`. `effective_rate = input.speed × prosody.rate`; the service verifies it against the snapshot and tolerates float rounding. `gain_db` is the requested DSP parameter (the peak limiter may apply less to avoid clipping). |
-| `reference_cleanup` | v1.4 fact (only when Silero VAD ran / cache hit): cleaned WAV facts without URL; the URL is in top-level `reference_cleanup`. |
+| `reference_cleanup` | v1.4 fact (only when Silero VAD ran / cache hit): cleaned WAV facts without audio; the audio (`audio_b64` or `audio_url`) is in top-level `reference_cleanup`. |
 | `aligner` | v1.3 fact (only when `aligner.trim != off`): `{version, model_hash (sha256 of GigaAM CTC weights), coverage, confidence}` — the actual aligner execution, not request fields. |
 
 A fact that cannot be measured fails the job with `telemetry_missing`; expected
@@ -398,10 +398,10 @@ includes `accept_cut`, so changing the override creates a separate cache entry.
 
 The cleaned WAV is uploaded to S3 under the deterministic key
 `reference-cleanup/<sha>/<params_hash>.wav` and returned as top-level
-`reference_cleanup {audio_url, sha256, duration_seconds, sample_rate, channels,
+`reference_cleanup {audio_b64|audio_url, sha256, duration_seconds, sample_rate, channels,
 params_hash, vad_version, pad_ms, trimmed_ms, tail_silence_ms, ends_at_speech,
-cut_policy, accepted_cut, speech_ratio}`. `telemetry.reference_cleanup` repeats
-the facts without `audio_url`. `prepared=true` decodes the supplied cleaned file
+cut_policy, accepted_cut, speech_ratio}` — exactly one of `audio_b64`/`audio_url`.
+`telemetry.reference_cleanup` repeats the facts without audio. `prepared=true` decodes the supplied cleaned file
 and returns no `reference_cleanup`; `telemetry.reference_hash` is the input hash
 (source or cleaned respectively).
 
@@ -446,7 +446,7 @@ lowercase identifiers:
 | Input/config | `input_invalid`, `config_invalid`, `text_empty` |
 | Prosody (v1.2) | `prosody_invalid` (malformed `prosody` block caught by the worker's defensive check), `prosody_rate` (`speed × prosody.rate` outside 0.5–2.0), `stress_invalid` (bad `+` mark), `pause_invalid` (bad `[[pause]]` marker/limits) |
 | Model manifest | `model_file_missing`, `provision_hash_mismatch` |
-| Voice reference | `reference_missing`, `reference_invalid`, `reference_hash`, `reference_too_large`, `voice_mode_unsupported`, `voiceover_reference_cut` (tail <50 ms without `accept_cut`), `voiceover_reference_no_speech`, `reference_cleanup_unavailable` (VAD/cache/runtime), `reference_cleanup_storage_missing` (no S3 for cleaned WAV) |
+| Voice reference | `reference_missing`, `reference_invalid`, `reference_hash`, `reference_too_large`, `voice_mode_unsupported`, `voiceover_reference_cut` (tail <50 ms without `accept_cut`), `voiceover_reference_no_speech`, `reference_cleanup_unavailable` (VAD/cache/runtime), `reference_cleanup_storage_missing` (cleaned WAV too large for inline and no S3) |
 | Engine/aligner | `engine_unavailable` (runtime/model not installed or not loadable), `engine_failed` (model generation error), `aligner_unavailable` (runtime/model not loadable), `aligner_mismatch` (forced alignment/ASR cannot align the phrase; no trim) |
 | Result | `audio_empty_result`, `takes_mismatch`, `output_empty`, `output_invalid` |
 | Output | `output_storage_missing`, `output_storage_failed` |
