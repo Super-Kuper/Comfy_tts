@@ -4,6 +4,17 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии —
 [SemVer](https://semver.org/lang/ru/).
 
+## [0.6.1] — 2026-12-01
+
+Исправление образа: FFmpeg для Silero VAD.
+
+### Исправлено
+
+- В `Dockerfile` воркера добавлен `ffmpeg`: VAD декодирует референс
+  (webm/opus/mp3/wav) и пишет cleaned WAV. В base-образе `0.3.5` его не было,
+  первый source-job падал `reference_cleanup_unavailable: ffmpeg не найден`.
+- Версия воркера `0.6.1`; контракт `tts-serverless/v1.4` не менялся.
+
 ## [0.6.0] — 2026-12-01
 
 Вариант C: Silero VAD в воркере + кэш cleaned-референса; контракт

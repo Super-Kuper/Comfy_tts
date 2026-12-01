@@ -20,7 +20,14 @@ ARG BASE_IMAGE=crappytackle/tts-serverless-base:0.3.5
 
 FROM ${BASE_IMAGE}
 
-ARG TTS_WORKER_VERSION=0.6.0
+ARG TTS_WORKER_VERSION=0.6.1
+
+# Silero VAD декодирует референс через ffmpeg (webm/opus/mp3/wav) и кодирует
+# cleaned WAV; в base его нет — ставим здесь, чтобы не менять общий base-образ.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ffmpeg; \
+    rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

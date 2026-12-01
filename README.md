@@ -11,7 +11,7 @@ and caches the reference with **Silero VAD 6.3** on the worker, and returns
 audio plus execution-fact telemetry. It does not choose a model or a style (the model
 is the image/volume; the style is resolved by the service), ships no weights and
 has no external AI APIs at runtime. Contract: **`tts-serverless/v1.4`** (worker
-**0.6.0**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
+**0.6.1**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
 [`contract/worker-contract.md`](contract/worker-contract.md).
 Platform plans: `docs/tasks/2026-11-16-audio-sfx-tts.md` §4.1/§7.2 and
 `docs/tasks/2026-11-18-voice-prosody.md` (variant A: Base + DSP) in the
@@ -49,8 +49,8 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    does `FROM` it and `COPY` the worker code. This keeps Hub builds inside the
    30-minute `docker build` limit:
    ```bash
-   docker build -t crappytackle/tts-serverless:0.6.0 .
-   docker push crappytackle/tts-serverless:0.6.0
+   docker build -t crappytackle/tts-serverless:0.6.1 .
+   docker push crappytackle/tts-serverless:0.6.1
    ```
    Rebuild/push the base only when dependencies change:
    ```bash
@@ -60,7 +60,7 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    (CUDA/PyTorch 2.7.1, `qwen-tts==0.1.1`, `transformers==4.57.3`,
    `soundfile`, `librosa`). No model weights are baked into the image — they
    stay on the network volume. A ready-to-use worker image is also published
-   as `crappytackle/tts-serverless:0.6.0`; an endpoint can point at it directly,
+   as `crappytackle/tts-serverless:0.6.1`; an endpoint can point at it directly,
    bypassing Hub builds.
 4. **Publish on RunPod Hub (optional).** The Hub listing metadata is
    [`.runpod/hub.json`](.runpod/hub.json) (40 GB container disk; GPU pools

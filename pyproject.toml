@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tts-serverless-worker"
-version = "0.6.0"
+version = "0.6.1"
 description = "RunPod serverless worker for Russian TTS (Qwen3-TTS 1.7B Base voice cloning) with GigaAM-v3 CTC forced alignment/word timestamps/WER, trim_safe, Silero VAD reference cleanup/cache and DSP-only prosody (stress/pause markup, rate/gain/sentence pause/whisper/pitch) — contract tts-serverless/v1.4"
 readme = "README.md"
 requires-python = ">=3.11"
