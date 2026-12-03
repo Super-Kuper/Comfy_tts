@@ -5,8 +5,9 @@ job'е (``_load``), поэтому воркер и тесты запускают
 установленного torch; отсутствие runtime даёт видимый код
 ``engine_unavailable``, а не ImportError и не тихий фолбэк.
 
-Модель — pinned **Qwen3-TTS 1.7B Base** (Apache-2.0): она умеет только
-клонирование голоса (``generate_voice_clone``), пресетных голосов у Base нет.
+Модель — pinned **Qwen3-TTS 1.7B RU-stress** (Apache-2.0, дообучение
+Qwen3-TTS-12Hz-1.7B-Base под ударения U+0301): она умеет только
+клонирование голоса (``generate_voice_clone``), пресетных голосов нет.
 Поэтому ``voice.mode="preset"`` на этом образе — видимый
 ``voice_mode_unsupported``, а не подмена пресетом. Reference PCM приходит от
 ``tts_worker.reference`` (24 кГц mono): воркер скачал и проверил его сам.
@@ -133,11 +134,11 @@ def _postprocess(
 
 
 class Qwen3TtsEngine:
-    """Pinned Qwen3-TTS 1.7B Base на томе; callable-обвязка без выбора модели.
+    """Pinned Qwen3-TTS 1.7B RU-stress на томе; callable-обвязка без выбора модели.
 
     Модель — свойство образа/тома, а не job'а: параметра ``model`` нигде нет.
     ``engine_version`` приходит из pinned-манифеста при сборке зависимостей
-    (факт загруженного образа). Base поддерживает только клонирование:
+    (факт загруженного образа). RU-stress поддерживает только клонирование:
     ``generate_voice_clone(text, language, ref_audio=(np, sr), ref_text=...)``.
     """
 
@@ -150,7 +151,7 @@ class Qwen3TtsEngine:
         self._model: Any | None = None
 
     def _load(self) -> Any:
-        """Ленивая загрузка pinned Qwen3-TTS Base с тома (один раз на процесс)."""
+        """Ленивая загрузка pinned Qwen3-TTS RU-stress с тома (один раз на процесс)."""
 
         if self._model is not None:
             return self._model
@@ -172,7 +173,7 @@ class Qwen3TtsEngine:
         except Exception as exc:  # noqa: BLE001 - видимая ошибка загрузки модели
             raise WorkerError(
                 "engine_unavailable",
-                f"Qwen3-TTS Base не загрузился из {self._model_dir}: {exc}",
+                f"Qwen3-TTS не загрузился из {self._model_dir}: {exc}",
             ) from exc
         self._model = model
         return model
@@ -235,7 +236,7 @@ class Qwen3TtsEngine:
         reference: ReferenceAudio | None = None,
         prosody: ProsodyParams | None = None,
     ) -> list[SynthesisTake]:
-        """Синтезировать 1–2 дубля клонированным голосом; preset на Base — ошибка.
+        """Синтезировать 1–2 дубля клонированным голосом; preset — ошибка.
 
         ``prosody`` (v1.2) — явные DSP-параметры уже разрешённого стиля. Effective
         rate считается здесь (``speed × prosody.rate``, 0.5–2.0, иначе видимый
@@ -247,13 +248,13 @@ class Qwen3TtsEngine:
         if mode == "preset":
             raise WorkerError(
                 "voice_mode_unsupported",
-                "Qwen3-TTS 1.7B Base не имеет пресетных голосов: нужен "
+                "Qwen3-TTS 1.7B не имеет пресетных голосов: нужен "
                 "voice.mode='clone' + reference; тихого перехода на пресет нет",
             )
         if mode != "clone":
             raise WorkerError(
                 "voice_mode_unsupported",
-                f"voice.mode={mode!r}: Qwen3-TTS Base поддерживает только clone",
+                f"voice.mode={mode!r}: Qwen3-TTS поддерживает только clone",
             )
 
         # Effective rate проверяется до референса/загрузки модели: ошибка

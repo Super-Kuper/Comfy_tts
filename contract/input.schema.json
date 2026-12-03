@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/tts-serverless/input.schema.json",
   "title": "TTS serverless worker input (tts-serverless/v1.4)",
-  "description": "RunPod serverless input (contract tts-serverless/v1.4, worker 0.6.0): one Russian phrase, voice/parameter snapshot and render/aligner settings. The worker loads the pinned Qwen3-TTS 1.7B Base model from its own image/volume and never receives a model choice. Voice is either a clone reference (url/sha256/text/language) or the additive-compatible preset shape (unsupported on Base). Optional `prosody` carries the explicit DSP parameters of a style already resolved by the service (no instruct/emotional styles in variant A). `text` may carry author markup: `+` before a Cyrillic stressed vowel and `[[pause:<seconds>]]` markers; the `[[style:<id>]]` tag is stripped by the service and is not part of this contract. v1.3 adds the optional aligner.trim mode: off|warn|safe|trim. Absent trim keeps the old v1.2 path (off); the service sends safe explicitly. v1.4 adds additive voice.reference.prepared (cleaned file, skip VAD) and accept_cut (override the <50 ms cut policy) plus top-level output.reference_cleanup.",
+  "description": "RunPod serverless input (contract tts-serverless/v1.4, worker 0.6.0): one Russian phrase, voice/parameter snapshot and render/aligner settings. The worker loads the pinned Qwen3-TTS 1.7B RU-stress model from its own image/volume and never receives a model choice. Voice is either a clone reference (url/sha256/text/language) or the additive-compatible preset shape (unsupported on Base). Optional `prosody` carries the explicit DSP parameters of a style already resolved by the service (no instruct/emotional styles in variant A). `text` may carry author markup: `+` before a Cyrillic stressed vowel and `[[pause:<seconds>]]` markers; the `[[style:<id>]]` tag is stripped by the service and is not part of this contract. v1.3 adds the optional aligner.trim mode: off|warn|safe|trim. Absent trim keeps the old v1.2 path (off); the service sends safe explicitly. v1.4 adds additive voice.reference.prepared (cleaned file, skip VAD) and accept_cut (override the <50 ms cut policy) plus top-level output.reference_cleanup.",
   "type": "object",
   "required": [
     "input"
@@ -37,7 +37,7 @@
           "description": "Voice language of the phrase; the product voices are Russian."
         },
         "voice": {
-          "description": "Voice selection. v1 keeps the preset shape for compatibility; in worker 0.3.0 (pinned Qwen3-TTS 1.7B Base) only `clone` is executable and `preset` fails visibly with voice_mode_unsupported — Base has no preset voices and there is no silent fallback.",
+          "description": "Voice selection. v1 keeps the preset shape for compatibility; in worker 0.3.0 (pinned Qwen3-TTS 1.7B RU-stress) only `clone` is executable and `preset` fails visibly with voice_mode_unsupported — Base has no preset voices and there is no silent fallback.",
           "oneOf": [
             {
               "type": "object",
@@ -49,7 +49,7 @@
                 "mode": {
                   "type": "string",
                   "const": "preset",
-                  "description": "Preset voice mode (additive-compatible shape; unsupported on the Base image)."
+                  "description": "Preset voice mode (additive-compatible shape; unsupported on the RU-stress image)."
                 },
                 "speaker_id": {
                   "type": "integer",

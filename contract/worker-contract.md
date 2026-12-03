@@ -8,9 +8,9 @@ plans are `docs/tasks/2026-11-16-audio-sfx-tts.md` §4.1/§7.2 and
 `docs/tasks/2026-11-18-voice-prosody.md` (variant A: Base + DSP-only prosody) in
 the `video_gen` repository.
 
-The worker loads the **pinned Qwen3-TTS 1.7B Base** model from its own
+The worker loads the **pinned Qwen3-TTS 1.7B RU-stress** model from its own
 image/volume, synthesizes one Russian phrase into 1–2 takes **cloned from an
-uploaded reference voice** (Base has no preset voices), applies explicit
+uploaded reference voice** (the checkpoint has no preset voices), applies explicit
 **DSP-only prosody** (author stress/pause markup + rate/gain/sentence pause/
 whisper/pitch numbers resolved by the service), aligns the takes with
 **GigaAM-v3** (words + WER) and returns audio + execution-fact telemetry. It
@@ -21,7 +21,7 @@ styles are not part of variant A; the service rejects them (`style_unknown`)
 before a job exists. An empty/broken audio file or a different number of takes
 is never a successful result. The clone voice shape is additive within
 `tts-serverless/v1` (worker 0.3.0); the preset shape is kept in the schema for
-compatibility but is **not executable** on the Base image — it fails visibly
+compatibility but is **not executable** on the image — it fails visibly
 with `voice_mode_unsupported`, never a silent fallback. Worker 0.4.0 added additive `prosody` + author markup (contract `v1.2`).
 Worker 0.5.0 / contract `v1.3` added the optional `aligner.trim` mode and
 `takes[].trim` / `telemetry.aligner` facts (GigaAM-v3 CTC forced alignment).
@@ -69,7 +69,7 @@ prosody job is [`request-prosody.json`](examples/request-prosody.json) /
 | `request_id` | Application UUID of the phrase request; echoed in the output so a batched phrase run can be matched. |
 | `text` | Phrase text (1–1000 chars). Normalized inside the worker (§1.2). v1.2 author markup: `+` before a stressed Cyrillic vowel and `[[pause:<seconds>]]` markers (§1.6); the `[[style:<id>]]` tag is stripped by the service and never reaches the worker. |
 | `language` | `ru` in v1 (product voices are Russian). |
-| `voice` | One of: clone `{mode: "clone", reference: {url, sha256, text, language, prepared?, accept_cut?}}` (executable on the Base image, §1.4) or preset `{mode: "preset", speaker_id}` (additive-compatible shape; **unsupported** on Base — visible `voice_mode_unsupported`, no fallback). `prepared=true` means the file is already cleaned (no VAD); `accept_cut=true` allows a `<50 ms` tail (`cut_policy=override`). Absent = false (old v1.2/v1.3 payload). |
+| `voice` | One of: clone `{mode: "clone", reference: {url, sha256, text, language, prepared?, accept_cut?}}` (executable on the image, §1.4) or preset `{mode: "preset", speaker_id}` (additive-compatible shape; **unsupported** on this checkpoint — visible `voice_mode_unsupported`, no fallback). `prepared=true` means the file is already cleaned (no VAD); `accept_cut=true` allows a `<50 ms` tail (`cut_policy=override`). Absent = false (old v1.2/v1.3 payload). |
 | `speed` | Speech speed factor 0.5–2.0 (default 1.0). |
 | `takes` | 1–2 takes (plan §7.2). Default 1. The worker returns exactly this many takes or fails. |
 | `seed` | Optional seed or `null` (engine default sampling). The reported take seed is the execution fact. |
@@ -85,7 +85,7 @@ The preset shape is kept for additive compatibility only:
 "voice": {"mode": "preset", "speaker_id": 0}
 ```
 
-On the pinned **Qwen3-TTS 1.7B Base** image there is no preset voice catalog, so
+On the pinned **Qwen3-TTS 1.7B RU-stress** image there is no preset voice catalog, so
 such a job fails visibly with `voice_mode_unsupported` (the job never falls back
 to a preset — see §4).
 
@@ -124,7 +124,7 @@ service (`voiceover_phrase_overflow`). There is no `window.fit` flag.
 
 ### 1.4. Voice: clone reference (executable) and preset (unsupported)
 
-Base voice cloning input:
+Voice cloning input:
 
 ```json
 "voice": {
@@ -153,7 +153,7 @@ Base voice cloning input:
   and resampled to **24 kHz** (Qwen3-TTS native) before it reaches the engine.
 - Duration must be **1–15 s** (`reference_invalid` otherwise); the product
   guidance (3–10 s) is enforced by the app when uploading.
-- Base has **no preset voices**: `{mode: "preset"}` fails visibly with
+- The checkpoint has **no preset voices**: `{mode: "preset"}` fails visibly with
   `voice_mode_unsupported`. It is never mapped onto an arbitrary voice and
   never silently ignored. Voice design is out of scope (a separate
   model/stand).
@@ -212,8 +212,10 @@ vowel: `звони́т`. Rules:
   from dictionary replacement;
 - facts in output: `telemetry.stress_marks` (count) and
   `telemetry.normalization.applied` (`stress:<word>`), plus the normalizer data
-  version. Base follows U+0301 only partially (external ~21% measurement): the
-  mark is a **priority hint**, not a guarantee — the service/UI says so.
+  version. RU-stress follows U+0301 far more reliably than Base (model card:
+  96% of marks against the dictionary vs ~17% for Base): the mark is still a
+  **priority hint**, not a guarantee — the service/UI says so and the stand
+  pilot measures the real share.
 
 **Pause:** `[[pause:<seconds>]]` (lowercase tag), 0.05–2.0, step 0.05 (the
 canonical form is a decimal like `[[pause:0.4]]`; integer forms such as
@@ -324,7 +326,7 @@ response.
 | `model_hash` | Measured sha256 of the executed TTS weight file, verified equal to the pinned manifest sha256 (`provision_hash_mismatch` otherwise), prefixed with `sha256:`. |
 | `gpu_seconds` | Wall clock of synthesis + alignment inside the handler. |
 | `license` | License identifier of the executed TTS weights from the pinned manifest row (`Apache-2.0`). |
-| `voice_mode` | Voice mode the job executed: `clone` (Base) or `preset`. Preset is not executable on Base (`voice_mode_unsupported`) — the field is still additive in the contract. |
+| `voice_mode` | Voice mode the job executed: `clone` or `preset`. Preset is not executable on this checkpoint (`voice_mode_unsupported`) — the field is still additive in the contract. |
 | `reference_hash` | Verified sha256 (lowercase hex) of the **input** reference file: source on the first/source job, cleaned on a `prepared=true` job; **required when `voice_mode=clone`**, absent/`null` in preset mode. The value is the worker's own recomputation, not the request field. |
 | `normalization` | v1.2 fact: `{version, applied[]}` from the pinned dictionary execution. `version` is the data version (`ru-normalization@2026-11-18`); `applied` lists the rules that actually fired (`abbreviation:*`, `brand:*`, `number:*`, `pause:<seconds>`, `stress:<word>`) in report order (dictionary rules, then author pause markers, then author stress marks). |
 | `stress_marks` | v1.2 fact: number of author `+` marks converted to U+0301 (0 when none). |
@@ -489,7 +491,7 @@ network volume (`models-manifest.txt`, `populate-volume.sh`), never in the image
 ## 6. Version
 
 Current contract version: **`tts-serverless/v1.4`** (worker release **0.6.0**,
-Qwen3-TTS 1.7B Base cloning + GigaAM-v3 CTC forced alignment + `trim_safe` +
+Qwen3-TTS 1.7B RU-stress cloning + GigaAM-v3 CTC forced alignment + `trim_safe` +
 Silero VAD reference cleanup/cache + DSP-only prosody). Input and output are additive within a minor version:
 
 - 0.3.0 added the clone `voice` shape, the required `telemetry.voice_mode` and

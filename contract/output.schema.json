@@ -437,7 +437,7 @@
             "preset",
             "clone"
           ],
-          "description": "Voice mode the job actually executed (input.voice.mode fact). On the Base image only clone is executable; preset fails visibly before this telemetry exists."
+          "description": "Voice mode the job actually executed (input.voice.mode fact). On the RU-stress image only clone is executable; preset fails visibly before this telemetry exists."
         },
         "reference_hash": {
           "type": [

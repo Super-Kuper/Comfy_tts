@@ -31,8 +31,8 @@ def test_manifest_parses_with_roles() -> None:
     engine = manifest.entry("engine")
     aligner = manifest.entry("aligner")
     vad = manifest.entry("vad")
-    assert engine.path == "qwen3-tts-1.7b/model.safetensors"
-    assert engine.version == "qwen3-tts-12hz-1.7b@2026-01"
+    assert engine.path == "qwen3-tts-1.7b-ru-stress/model.safetensors"
+    assert engine.version == "qwen3-tts-12hz-1.7b-ru-stress@2026-12"
     assert engine.license == "Apache-2.0"
     assert aligner.path == "gigaam-v3-ctc/pytorch_model.bin"
     assert aligner.version == "gigaam-v3-ctc@2026-12-01"
@@ -73,8 +73,8 @@ def test_exactly_one_engine_aligner_and_vad() -> None:
 
 def test_expected_model_files() -> None:
     paths = {row[0] for row in _rows()}
-    assert "qwen3-tts-1.7b/model.safetensors" in paths
-    assert "qwen3-tts-1.7b/speech_tokenizer/model.safetensors" in paths
+    assert "qwen3-tts-1.7b-ru-stress/model.safetensors" in paths
+    assert "qwen3-tts-1.7b-ru-stress/speech_tokenizer/model.safetensors" in paths
     assert "gigaam-v3-ctc/pytorch_model.bin" in paths
     assert "gigaam-v3-ctc/config.json" in paths
     assert "silero-vad/silero_vad.onnx" in paths

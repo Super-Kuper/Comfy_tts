@@ -1,8 +1,9 @@
-# TTS Serverless — Qwen3-TTS 1.7B Base (voice cloning) + GigaAM-v3
+# TTS Serverless — Qwen3-TTS 1.7B RU-stress (voice cloning) + GigaAM-v3
 
 RunPod serverless worker for the video_gen **tts** stand (`tts` modality): it
 synthesizes one Russian phrase into 1–2 takes with the pinned **Qwen3-TTS 1.7B
-Base** model **cloned from an uploaded reference voice**, applies explicit
+RU-stress** model (a fine-tune of Qwen3-TTS-12Hz-1.7B-Base that follows the
+author's U+0301 stress marks) **cloned from an uploaded reference voice**, applies explicit
 **DSP-only prosody** (author `+`/`[[pause]]` markup and rate/gain/sentence
 pause/whisper numbers resolved by the service — no instruct/emotional styles),
 aligns the takes with **GigaAM-v3 CTC** (forced alignment + word timestamps +
@@ -11,7 +12,7 @@ and caches the reference with **Silero VAD 6.3** on the worker, and returns
 audio plus execution-fact telemetry. It does not choose a model or a style (the model
 is the image/volume; the style is resolved by the service), ships no weights and
 has no external AI APIs at runtime. Contract: **`tts-serverless/v1.4`** (worker
-**0.6.2**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
+**0.7.0**, additive `reference_cleanup`/`prepared`/`accept_cut` and VAD cache) —
 [`contract/worker-contract.md`](contract/worker-contract.md).
 Platform plans: `docs/tasks/2026-11-16-audio-sfx-tts.md` §4.1/§7.2 and
 `docs/tasks/2026-11-18-voice-prosody.md` (variant A: Base + DSP) in the
@@ -22,7 +23,7 @@ Platform plans: `docs/tasks/2026-11-16-audio-sfx-tts.md` §4.1/§7.2 and
 
 | Model | Role | Volume files | License |
 |---|---|---|---|
-| Qwen3-TTS 12Hz 1.7B **Base** | synthesis via **voice cloning** (RU in 10 languages; Base has **no preset voices**) | `qwen3-tts-1.7b/model.safetensors` (~3.86 GB) + speech tokenizer (~0.68 GB) + tokenizer/configs | Apache-2.0 |
+| Qwen3-TTS 12Hz 1.7B **RU-stress** | synthesis via **voice cloning** (RU; fine-tune of Base that follows U+0301 marks; no preset voices) | `qwen3-tts-1.7b-ru-stress/model.safetensors` (~3.86 GB) + speech tokenizer (~0.68 GB) + tokenizer/configs | Apache-2.0 |
 | GigaAM-v3 **CTC** | aligner/QC: forced alignment, words, WER and `trim_safe` (Qwen3-TTS has no native word timings) | `gigaam-v3-ctc/pytorch_model.bin` (~0.44 GB) + charwise config/modeling (no `tokenizer.model`) | MIT |
 | Silero VAD **6.3** | reference cleanup/cache (trim + 0.5 s silence) | `silero-vad/silero_vad.onnx` (~2.2 MB) | MIT |
 
@@ -49,8 +50,8 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    does `FROM` it and `COPY` the worker code. This keeps Hub builds inside the
    30-minute `docker build` limit:
    ```bash
-   docker build -t crappytackle/tts-serverless:0.6.2 .
-   docker push crappytackle/tts-serverless:0.6.2
+   docker build -t crappytackle/tts-serverless:0.7.0 .
+   docker push crappytackle/tts-serverless:0.7.0
    ```
    Rebuild/push the base only when dependencies change:
    ```bash
@@ -60,7 +61,7 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    (CUDA/PyTorch 2.7.1, `qwen-tts==0.1.1`, `transformers==4.57.3`,
    `soundfile`, `librosa`). No model weights are baked into the image — they
    stay on the network volume. A ready-to-use worker image is also published
-   as `crappytackle/tts-serverless:0.6.2`; an endpoint can point at it directly,
+   as `crappytackle/tts-serverless:0.7.0`; an endpoint can point at it directly,
    bypassing Hub builds.
 4. **Publish on RunPod Hub (optional).** The Hub listing metadata is
    [`.runpod/hub.json`](.runpod/hub.json) (40 GB container disk; GPU pools
@@ -183,9 +184,10 @@ in the registry — the service rejects them with `style_unknown` before a job.
   `+это`) → U+0301 after the vowel (`звони́т`). One mark per word, `+ё` and
   `+` not before a vowel are `stress_invalid`; `+` outside a Cyrillic word
   (`C++`, `5+5`, `a+b`) stays literal. An explicit mark wins over the
-  dictionary and is protected from replacement. Base follows U+0301 only
-  partially (external ~21% measurement) — it is a priority hint, not a
-  guarantee; `stress_marks`/`normalization` are the honest facts.
+  dictionary and is protected from replacement. RU-stress follows U+0301 far
+  more reliably than Base (model card: 96% of marks against the dictionary vs
+  ~17% for Base) — still a hint, not a guarantee; `stress_marks`/`normalization`
+  are the honest facts and the stand pilot measures the real share.
 - `[[pause:<seconds>]]` (0.05–2.0, step 0.05, ≤ 6 per phrase, total ≤ 6 s)
   splits the phrase into segments; each is synthesized with the same
   voice/reference/takes/seed and joined with **exact** silence. GigaAM words are
@@ -340,7 +342,7 @@ synthesis. Local test deps: `pytest`, `jsonschema`, `httpx` (see
 6. **Measure** WER/latency/GPU seconds per phrase on the stand, cold/warm start,
    the RU quality pilot against the voice catalog (plan §11) and the prosody
    pilot (`docs/tasks/2026-11-18-voice-prosody.md` §11): pause accuracy ±20 ms,
-   rate ±2%, gain ±0.5 dB/no clipping, the share of phrases where Base follows
+   rate ±2%, gain ±0.5 dB/no clipping, the share of phrases where RU-stress follows
    `+` (a fact to record, not a 100% promise), and listen verdicts for the DSP
    styles. Until this runs, the DSP path is covered by fakes/tests only.
 7. **Service wiring:** phrase jobs (`kind='audio'`, `mode='tts'`), cloning

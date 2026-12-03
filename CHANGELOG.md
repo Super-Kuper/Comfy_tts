@@ -4,6 +4,31 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии —
 [SemVer](https://semver.org/lang/ru/).
 
+## [0.7.0] — 2026-12-03
+
+Замена TTS-движка на RU-stress дообучение (GigaAM-v3 не меняется).
+
+### Изменено
+
+- Engine: `siriusfreak/qwen3-tts-12hz-1.7b-ru-stress-cf` @ `c16b3af3`
+  вместо `Qwen/Qwen3-TTS-12Hz-1.7B-Base` @ `fd4b2543`. Архитектура и speech
+  tokenizer совпадают с Base, отличается `model.safetensors`
+  (sha256 `3bd0eb6f…`); версия телеметрии —
+  `qwen3-tts-12hz-1.7b-ru-stress@2026-12`, лицензия Apache-2.0.
+- Манифест тома: Base-строки убраны, engine/support переведены на
+  `qwen3-tts-1.7b-ru-stress/`; GigaAM-v3 CTC и Silero VAD без изменений.
+  Причина: populate-volume сверяет sha256 всех строк на каждом boot, две
+  модели удвоили бы проверку; старые файлы остаются на томе для отката образа.
+- Контракт `tts-serverless/v1.4` не менялся (модель — по-прежнему свойство
+  образа/тома, поля `model` в job нет).
+- Образ `crappytackle/tts-serverless:0.7.0`, digest
+  `sha256:9ae98f1142dc5f09de70c1ae1ebd205ebf830474e95e145872cd21a5c152f74e`.
+
+### Проверка
+
+- Модель следует авторским U+0301: карточка — 96% против словаря (Base ~17%).
+- `tts-serverless` pytest и живой smoke на стенде `tts`: см. задачу выпуска.
+
 ## [0.6.2] — 2026-12-01
 
 Cleaned-референс inline без обязательного S3.
