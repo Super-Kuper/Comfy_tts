@@ -496,14 +496,23 @@ class GigaamAligner:
         length = torch.tensor([tensor.shape[-1]], device=device)
         try:
             with torch.inference_mode():
-                # GigaAM.forward сам включает autocast для CUDA; head вызываем в
-                # том же контексте, иначе Conv1d float16/float32 может разойтись.
+                # Мел-фронтенд всегда в float32: SpecScaler делает
+                # ``log(mel.clamp(1e-9, 1e9))``, а под CUDA-autocast mel
+                # приходит в fp16 — clamp 1e9 переполняет fp16 в inf, и CTC
+                # выдаёт пустую гипотезу (живой aligner_mismatch на GPU).
+                # Энкодер/голову держим под autocast вместе, чтобы Conv1d
+                # головы получил ту же fp16-точность, что и выход энкодера.
+                features, feature_lengths = model.model.preprocessor(tensor, length)
                 if device.type == "cuda":
                     with torch.autocast(device_type="cuda", dtype=torch.float16):
-                        encoded, encoded_len = model.model.forward(tensor, length)
+                        encoded, encoded_len = model.model.encoder(
+                            features, feature_lengths
+                        )
                         log_probs = model.model.head(encoder_output=encoded)
                 else:
-                    encoded, encoded_len = model.model.forward(tensor, length)
+                    encoded, encoded_len = model.model.encoder(
+                        features, feature_lengths
+                    )
                     log_probs = model.model.head(encoder_output=encoded)
         except WorkerError:
             raise

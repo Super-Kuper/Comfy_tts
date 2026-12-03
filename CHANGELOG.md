@@ -4,6 +4,21 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии —
 [SemVer](https://semver.org/lang/ru/).
 
+## [0.7.1] — 2026-12-03
+
+Исправлен `aligner_mismatch` на GPU: мел-фронтенд GigaAM вне autocast.
+
+### Исправлено
+
+- `GigaamAligner._infer` больше не прогоняет `preprocessor` под CUDA-autocast.
+  `SpecScaler` делает `log(mel.clamp(1e-9, 1e9))`; в fp16 clamp 1e9
+  переполняется в `inf`, CTC-логиты становятся NaN, гипотеза пустой —
+  живой `aligner_mismatch`. Теперь мели считаются в float32, а энкодер и
+  CTC-голова идут вместе под autocast.
+- На CPU ветка не менялась: локальная проверка на реальном дубле RU-stress и
+  Base по-прежнему даёт точную гипотезу (`coverage=1.0`).
+- Версия воркера `0.7.1`; контракт `tts-serverless/v1.4` не менялся.
+
 ## [0.7.0] — 2026-12-03
 
 Замена TTS-движка на RU-stress дообучение (GigaAM-v3 не меняется).
