@@ -632,3 +632,26 @@ def test_clone_without_gpu_runtime_is_engine_unavailable(setup) -> None:
     # В тестовом окружении нет torch/qwen-tts: видимый код, не ImportError и не
     # подмена пресетом.
     assert error.value.code == "engine_unavailable"
+
+
+def test_aligner_failure_saves_diagnostic_wav_and_details(setup) -> None:
+    class FailingAligner(FakeAligner):
+        def word_timestamps(self, audio: bytes, text: str, *, language: str):
+            raise WorkerError("aligner_mismatch", "forced alignment: нет допустимого пути")
+
+    storage = FakeStorage()
+    handler, _engine, _aligner, _normalizer = _handler(
+        setup, aligner=FailingAligner(), storage=storage
+    )
+    with pytest.raises(WorkerError) as error:
+        _run(handler(_job()))
+    exc = error.value
+    assert exc.code == "aligner_mismatch"
+    assert exc.details is not None
+    assert exc.details["technical_text"]
+    assert exc.details["normalized_text"]
+    assert exc.details["segment_text"]
+    assert exc.details["diagnostic_audio_url"].startswith("https://storage.example/")
+    assert storage.uploads and storage.uploads[0][1] == "audio/wav"
+    assert "diagnostics=" in str(exc)
+    assert "diagnostic_audio_url" in str(exc)

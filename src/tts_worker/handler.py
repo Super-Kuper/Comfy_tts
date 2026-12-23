@@ -519,9 +519,34 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             alignment: Alignment | None = None
             trim: TrimResult | None = None
             if aligner_enabled:
-                alignment = deps.aligner.word_timestamps(
-                    segment_audio, segment.text, language=language
-                )
+                try:
+                    alignment = deps.aligner.word_timestamps(
+                        segment_audio, segment.text, language=language
+                    )
+                except WorkerError as exc:
+                    if exc.code in {"aligner_mismatch", "aligner_unavailable"}:
+                        diagnostics = {
+                            "technical_text": text,
+                            "normalized_text": normalized.text,
+                            "segment_text": segment.text,
+                            "segment_index": segment_index,
+                            "take": index + 1,
+                            "language": language,
+                            "aligner_version": getattr(deps.aligner, "aligner_version", None),
+                        }
+                        if deps.storage is not None:
+                            try:
+                                diagnostics["diagnostic_audio_url"] = await deps.storage.upload(
+                                    segment_audio, "audio/wav"
+                                )
+                            except Exception as diag_exc:  # noqa: BLE001 - диагностика не должна скрывать причину
+                                diagnostics["diagnostic_audio_error"] = (
+                                    f"{type(diag_exc).__name__}: {diag_exc}"
+                                )
+                        else:
+                            diagnostics["diagnostic_audio"] = "storage_not_configured"
+                        exc.add_details(diagnostics)
+                    raise
                 alignments.append(alignment)
                 all_alignments.append(alignment)
                 trim = trim_segment(
