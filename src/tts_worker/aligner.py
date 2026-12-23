@@ -73,17 +73,44 @@ class WordAligner(Protocol):
         ...
 
 
+#: Stress marks, которые допустимы в TTS-тексте; их снимаем перед CTC.
+#: Остальные combining-знаки не трогаем: NFKD-разложение `й` = `и` + breve
+#: раньше превращало `бывший` в `бывшии` и ломало точечный матчинг слов.
+_STRESS_MARKS = frozenset({"\u0301", "\u0300", "\u0304"})
+
+
 def _normalize_text(text: str) -> str:
-    """Нормализовать текст для CTC: NFKC, lower, ё→е, без пунктуации."""
+    """Нормализовать текст для CTC: NFKC, lower, ё→е, только stress-марки, без пунктуации."""
 
     value = unicodedata.normalize("NFKC", str(text or "")).lower().replace("ё", "е")
-    value = "".join(
-        char
-        for char in unicodedata.normalize("NFKD", value)
-        if not unicodedata.combining(char)
-    )
+    value = "".join(char for char in value if char not in _STRESS_MARKS)
+    value = unicodedata.normalize("NFC", value)
     value = "".join(char if char.isalpha() else " " for char in value)
     return _SPACE_RE.sub(" ", value).strip()
+
+
+def _min_frames(target: Sequence[int]) -> int:
+    """Минимум CTC-кадров для target: символы + blank между одинаковыми."""
+
+    return len(target) + sum(1 for left, right in zip(target, target[1:]) if left == right)
+
+
+def _alignment_max_frame(frames: int, prompt_end_hyp: int | None, target_len: int) -> int:
+    """Окно Viterbi: greedy-префикс + 200 мс, но не меньше минимума для target.
+
+    Если последнее слово промпта не matched (или greedy-гипотеза короче),
+    обрезка по префиксу делает Viterbi неразрешимым. В этом случае выравниваем
+    по полному аудио: лучше не обрезать хвост, чем упасть в aligner_mismatch.
+    """
+
+    usable = max(0, int(frames))
+    min_frames = _min_frames([0] * target_len) if target_len else 0
+    prefix = usable
+    if prompt_end_hyp is not None:
+        prefix = min(usable, int(math.ceil((int(prompt_end_hyp) + 200) / FRAME_MS)))
+    if prefix < min_frames:
+        return usable
+    return prefix
 
 
 def _prompt_text(text: str, vocab: Sequence[str]) -> str:
@@ -558,10 +585,14 @@ class GigaamAligner:
         if last_hypothesis is None:
             raise WorkerError("aligner_mismatch", "aligner: промпт не сопоставлен с гипотезой")
         prompt_end_hyp = int(hypothesis_words[last_hypothesis].end_ms)
-        max_frame = min(
-            int(log_probs.shape[0]),
-            int(math.ceil((prompt_end_hyp + 200) / FRAME_MS)),
-        )
+        min_frames = _min_frames(target)
+        if frames < min_frames:
+            raise WorkerError(
+                "aligner_mismatch",
+                f"forced alignment: аудио короче target ({frames} < {min_frames} кадров; "
+                f"target_len={len(target)}, prompt_end_hyp={prompt_end_hyp} мс)",
+            )
+        max_frame = _alignment_max_frame(frames, prompt_end_hyp, len(target))
         spans, confidence = _ctc_forced_align(log_probs[:max_frame], target, blank_id)
         prompt_words = _spans_to_words(prompt, spans)
         if not prompt_words:
