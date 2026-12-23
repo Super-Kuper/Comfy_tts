@@ -50,8 +50,8 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    does `FROM` it and `COPY` the worker code. This keeps Hub builds inside the
    30-minute `docker build` limit:
    ```bash
-   docker build -t crappytackle/tts-serverless:0.7.1 .
-   docker push crappytackle/tts-serverless:0.7.1
+   docker build -t crappytackle/tts-serverless:0.7.2 .
+   docker push crappytackle/tts-serverless:0.7.2
    ```
    Rebuild/push the base only when dependencies change:
    ```bash
@@ -61,7 +61,7 @@ engine (contract §1.1), no routing in a single worker and no silent fallback.
    (CUDA/PyTorch 2.7.1, `qwen-tts==0.1.1`, `transformers==4.57.3`,
    `soundfile`, `librosa`). No model weights are baked into the image — they
    stay on the network volume. A ready-to-use worker image is also published
-   as `crappytackle/tts-serverless:0.7.1`; an endpoint can point at it directly,
+   as `crappytackle/tts-serverless:0.7.2`; an endpoint can point at it directly,
    bypassing Hub builds.
 4. **Publish on RunPod Hub (optional).** The Hub listing metadata is
    [`.runpod/hub.json`](.runpod/hub.json) (40 GB container disk; GPU pools

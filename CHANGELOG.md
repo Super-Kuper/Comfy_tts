@@ -1,3 +1,14 @@
+## 0.7.2 — 2026-12-23 (contract tts-serverless/v1.5)
+
+- Aligner: `_normalize_text` сохраняет `й` (снимаются только stress-марки);
+  fallback Viterbi на полное аудио, если greedy-префикс короче target; при
+  реально коротком аудио — `aligner_mismatch` с `frames/min_frames/target_len`.
+- Диагностика aligner-сбоев: `WorkerError.details` и `diagnostics=<json>` в
+  сообщении; при `aligner_mismatch`/`aligner_unavailable` сохраняется
+  диагностический WAV (storage) и поля technical/normalized/segment-текста,
+  `diagnostic_audio_url`, версия aligner.
+- Контракт `tts-serverless/v1.5`: аддитивно, v1.4-совместим.
+
 # Changelog
 
 Изменения воркера `tts-serverless` (стенд `tts`). Формат —

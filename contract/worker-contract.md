@@ -1,4 +1,4 @@
-# Worker contract — tts-serverless/v1.4
+# Worker contract — tts-serverless/v1.5
 
 This document is the source of truth for the job input, output and errors of the
 worker in this repository. The contract is versioned separately from the worker
@@ -490,7 +490,7 @@ network volume (`models-manifest.txt`, `populate-volume.sh`), never in the image
 
 ## 6. Version
 
-Current contract version: **`tts-serverless/v1.4`** (worker release **0.6.0**,
+Current contract version: **`tts-serverless/v1.5`** (worker release **0.6.0**,
 Qwen3-TTS 1.7B RU-stress cloning + GigaAM-v3 CTC forced alignment + `trim_safe` +
 Silero VAD reference cleanup/cache + DSP-only prosody). Input and output are additive within a minor version:
 
@@ -513,3 +513,21 @@ The service must not send `prosody` to an older image: it checks
 `capabilities.prosody` / the worker version and returns `prosody_unsupported`
 before placing the job. An incompatible change requires a new contract major
 version and a matching update of the schemas, examples and this document.
+
+## v1.5 — диагностика aligner-сбоев (аддитивно)
+
+`v1.5` не меняет request/response-схемы успешного job'а. Ошибки aligner
+(`aligner_mismatch`, `aligner_unavailable`) возвращают в `error_message`
+хвост `diagnostics=<json>` с полями:
+
+- `technical_text`, `normalized_text`, `segment_text`, `segment_index`, `take`,
+  `language`, `aligner_version`;
+- `diagnostic_audio_url` — presigned URL диагностического WAV (если storage
+  настроен; иначе `diagnostic_audio=storage_not_configured` или
+  `diagnostic_audio_error`);
+- при реально коротком аудио `aligner_mismatch` также содержит
+  `frames/min_frames/target_len/prompt_end_hyp` в тексте ошибки.
+
+`v1.4`-клиенты остаются совместимыми: дополнительные поля находятся в
+текстовом сообщении ошибки; success-схемы не изменены.
+
