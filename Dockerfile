@@ -1,5 +1,5 @@
 # =============================================================================
-# TTS serverless worker — RunPod serverless (contract tts-serverless/v1.4).
+# TTS serverless worker — RunPod serverless (contract tts-serverless/v1.5).
 #
 # Base image is PREBUILT and published separately:
 #   crappytackle/tts-serverless-base:0.3.5
@@ -20,7 +20,7 @@ ARG BASE_IMAGE=crappytackle/tts-serverless-base:0.3.5
 
 FROM ${BASE_IMAGE}
 
-ARG TTS_WORKER_VERSION=0.7.1
+ARG TTS_WORKER_VERSION=0.7.2
 
 # Silero VAD декодирует референс через ffmpeg (webm/opus/mp3/wav) и кодирует
 # cleaned WAV; в base его нет — ставим здесь, чтобы не менять общий base-образ.
