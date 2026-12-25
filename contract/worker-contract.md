@@ -1,4 +1,4 @@
-# Worker contract — tts-serverless/v1.5
+# Worker contract — tts-serverless/v1.6
 
 This document is the source of truth for the job input, output and errors of the
 worker in this repository. The contract is versioned separately from the worker
@@ -490,7 +490,7 @@ network volume (`models-manifest.txt`, `populate-volume.sh`), never in the image
 
 ## 6. Version
 
-Current contract version: **`tts-serverless/v1.5`** (worker release **0.6.0**,
+Current contract version: **`tts-serverless/v1.6`** (worker release **0.7.3**,
 Qwen3-TTS 1.7B RU-stress cloning + GigaAM-v3 CTC forced alignment + `trim_safe` +
 Silero VAD reference cleanup/cache + DSP-only prosody). Input and output are additive within a minor version:
 
@@ -531,3 +531,21 @@ version and a matching update of the schemas, examples and this document.
 `v1.4`-клиенты остаются совместимыми: дополнительные поля находятся в
 текстовом сообщении ошибки; success-схемы не изменены.
 
+
+
+## v1.6 — OOV-политика и независимый tail_check (аддитивно)
+
+- `takes[].tail_check` — независимый от CTC/aligner факт по PCM-энергии:
+  `{status: ok|tail_speech|tail_cut|unknown, reason, tail_silence_ms,
+  speech_end_ms, last_word_end_ms, source: pcm_energy}`. Позволяет отделить
+  «GigaAM не уверен» от реального обрыва/лишнего хвоста; не режет аудио.
+- `takes[].trim.oov_tokens` / `takes[].trim.segments[].oov_tokens` — OOV-токены
+  промпта (числа/латиница/вне CTC-словаря), которые GigaAM не слышит. Они
+  исключаются из CTC-target и не должны быть причиной ложного
+  `low_coverage`/`block`; вердикт auto-accept принимает Whisper (verifier).
+- Если все слова промпта OOV, aligner возвращает пустое выравнивание (не
+  постоянный `aligner_mismatch`); `trim` получает `aligner_mismatch`-факт,
+  `tail_check` работает независимо; TTS-дубль сохраняется.
+- Контракт аддитивный: v1.5-совместим; новые поля опциональны в схеме.
+- Worker `0.7.3`; для live нужен передеплой RunPod endpoint (образ
+  `crappytackle/tts-serverless:0.7.3`).

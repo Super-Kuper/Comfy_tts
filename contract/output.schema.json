@@ -336,6 +336,12 @@
                       ],
                       "minimum": 0,
                       "maximum": 1
+                    },
+                    "oov_tokens": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "additionalProperties": false
@@ -356,9 +362,70 @@
               "head_extra_count": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "oov_tokens": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "P0: OOV-токены промпта (числа/латиница/вне CTC-словаря); GigaAM их не слышит, не блокируют auto-accept."
               }
             },
             "additionalProperties": false
+          },
+          "tail_check": {
+            "type": "object",
+            "description": "P0: независимый tail-факт по PCM-энергии (не зависит от CTC/aligner); ok|tail_speech|tail_cut|unknown.",
+            "required": [
+              "status",
+              "reason",
+              "tail_silence_ms",
+              "speech_end_ms",
+              "last_word_end_ms",
+              "source"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "tail_speech",
+                  "tail_cut",
+                  "unknown"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tail_silence_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "speech_end_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "last_word_end_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "source": {
+                "const": "pcm_energy"
+              }
+            }
           }
         },
         "oneOf": [

@@ -1,3 +1,18 @@
+## 0.7.3 — 2026-12-25 (contract `tts-serverless/v1.6`)
+
+- **P0 OOV-политика:** `Alignment.oov_tokens`/`trim.oov_tokens` (числа,
+  латиница, символы вне CTC-словаря); OOV-токены исключаются из CTC-target и
+  больше не дают ложного `low_coverage`; если все слова OOV — пустое
+  выравнивание вместо постоянного `aligner_mismatch`; GigaAM — auxiliary,
+  вердикт auto-accept принимает Whisper-verifier.
+- **P0 независимый `tail_check`:** `takes[].tail_check` по PCM-энергии
+  (`ok|tail_speech|tail_cut|unknown`, `tail_silence_ms`, `speech_end_ms`,
+  `last_word_end_ms`, `source=pcm_energy`); отделяет «aligner не уверен» от
+  обрыва/лишнего хвоста; trim_safe не меняется.
+- Контракт `tts-serverless/v1.6` (аддитивно, v1.5-совместим); output schema
+  дополнена `tail_check`/`oov_tokens`.
+- Для live требуется передеплой RunPod endpoint на образ `0.7.3`.
+
 ## 0.7.2 — 2026-12-23 (contract tts-serverless/v1.5)
 
 - Aligner: `_normalize_text` сохраняет `й` (снимаются только stress-марки);

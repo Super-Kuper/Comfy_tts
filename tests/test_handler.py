@@ -132,6 +132,7 @@ def test_success_returns_takes_words_and_execution_telemetry(setup) -> None:
         "seed",
         "words",
         "wer",
+        "tail_check",
     }
     assert take["take"] == 1
     assert take["audio_b64"].startswith("UklGR")

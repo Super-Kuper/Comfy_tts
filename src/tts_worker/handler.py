@@ -1,4 +1,4 @@
-"""RunPod handler контракта `tts-serverless/v1.5` (worker 0.6.0).
+"""RunPod handler контракта `tts-serverless/v1.6` (worker 0.7.3).
 
 Поток: валидация job/input по схеме → разрешение авторской просодии (``prosody``
 из сервиса, ``+``/``[[pause]]`` в тексте) → pinned-модели на томе
@@ -59,6 +59,7 @@ from .storage import (
     deliver_audio,
     deliver_reference_cleanup,
 )
+from .tail_check import assess_tail
 from .tail_trim import TRIM_MODES, TrimResult, trim_segment
 from .vad import ReferenceCache
 
@@ -211,6 +212,7 @@ def _trim_fact(
         "wer": trim.wer,
         "wer_prompt": trim.wer_prompt,
         "last_word_exact": bool(trim.last_word_exact),
+        "oov_tokens": list(trim.oov_tokens),
     }
 
 
@@ -241,6 +243,7 @@ def _aggregate_trim(
             "confidence": None,
             "wer": wer,
             "wer_prompt": None,
+            "oov_tokens": [],
             "segments": [],
         }
     applied = [(index, trim) for index, trim in segment_trims if trim.applied]
@@ -277,6 +280,7 @@ def _aggregate_trim(
         "confidence": round(sum(confidences) / len(confidences), 4) if confidences else None,
         "wer": wer,
         "wer_prompt": round(sum(prompt_wers) / len(prompt_wers), 4) if prompt_wers else None,
+        "oov_tokens": list(dict.fromkeys(token for _index, trim in segment_trims for token in trim.oov_tokens)),
         "segments": [_trim_fact(index, trim) for index, trim in segment_trims],
     }
 
@@ -584,6 +588,9 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             if want_words:
                 words = _words_payload(collected)
             wer = _aggregate_wer(alignments, [segment.text for segment in segments])
+        # P0: независимый tail_check по PCM-энергии (не зависит от CTC).
+        last_word_end = collected[-1].end_ms if collected else None
+        tail_check = assess_tail(combined, last_word_end_ms=last_word_end)
         delivery = await deliver_audio(combined, info, deps.config, deps.storage)
         take: dict[str, Any] = {
             "take": index + 1,
@@ -594,6 +601,7 @@ async def execute(job: Any, deps: Dependencies) -> dict[str, Any]:
             "seed": take_seed,
             "words": words,
             "wer": wer,
+            "tail_check": tail_check,
         }
         # v1.3: trim-факты только для нового payload; старый v1.2 (без trim)
         # сохраняет прежнюю форму ответа.

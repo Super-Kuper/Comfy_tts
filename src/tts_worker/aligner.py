@@ -62,6 +62,9 @@ class Alignment:
     #: WER по участку до последнего слова промпта (без extra_tail). Именно он
     #: идёт в trim_safe: лишний хвост не должен сам блокировать свою обрезку.
     wer_prompt: float | None = None
+    #: OOV-токены промпта (числа/латиница/символы вне CTC-словаря): GigaAM их
+    #: не слышит; они не должны быть причиной ложного low_coverage/block.
+    oov_tokens: tuple[str, ...] = ()
 
 
 class WordAligner(Protocol):
@@ -119,6 +122,28 @@ def _prompt_text(text: str, vocab: Sequence[str]) -> str:
     allowed = set(vocab)
     filtered = "".join(char if char in allowed or char == " " else " " for char in _normalize_text(text))
     return _SPACE_RE.sub(" ", filtered).strip()
+
+
+def _oov_tokens(text: str, vocab: Sequence[str]) -> tuple[str, ...]:
+    """Токены промпта, которые GigaAM CTC не может выровнять (OOV).
+
+    Числа, латиница/англицизмы, символы вне CTC-словаря. Именно они дают
+    ложные low_coverage/high_wer; вердикт auto-accept принимает Whisper.
+    """
+    allowed = set(vocab)
+    raw = re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:-[A-Za-zА-Яа-яЁё0-9]+)*", str(text or ""))
+    result: list[str] = []
+    for token in raw:
+        normalized = _normalize_text(token)
+        latin_or_digit = any((char.isascii() and char.isalpha()) or char.isdigit() for char in token)
+        if not normalized:
+            if latin_or_digit:
+                result.append(token)
+            continue
+        outside = any(char not in allowed and char != " " for char in normalized)
+        if latin_or_digit or outside:
+            result.append(token)
+    return tuple(dict.fromkeys(result))
 
 
 def _edit_distance(left: Sequence[str], right: Sequence[str]) -> int:
@@ -561,9 +586,23 @@ class GigaamAligner:
         log_probs = log_probs[:frames]
         model = self._load()
         vocab, blank_id = self._vocabulary(model)
+        oov_tokens = _oov_tokens(text, vocab)
         prompt = _prompt_text(text, vocab)
         if not prompt:
-            raise WorkerError("aligner_mismatch", "aligner: текст фразы пуст после CTC-фильтра")
+            # Все слова — OOV (числа/латиница): не превращаем это в постоянный
+            # aligner_mismatch; возвращаем пустое выравнивание, tail_check
+            # независимо проверит хвост, а verifier решит по Whisper.
+            return Alignment(
+                words=(),
+                wer=None,
+                prompt_end_ms=None,
+                coverage=None,
+                confidence=None,
+                token_count=0,
+                last_word_exact=False,
+                wer_prompt=None,
+                oov_tokens=oov_tokens,
+            )
 
         tokens, _hypothesis = _ctc_greedy(log_probs, vocab, blank_id)
         hypothesis_words = _tokens_to_words(tokens, vocab)
@@ -617,6 +656,7 @@ class GigaamAligner:
             token_count=len(tokens),
             last_word_exact=bool(last_word_exact and (len(prompt_texts) - 1) in matched_prompt),
             wer_prompt=round(wer_prompt_value, 4),
+            oov_tokens=oov_tokens,
         )
 
 

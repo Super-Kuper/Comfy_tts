@@ -51,6 +51,7 @@ class TrimResult:
     last_word_exact: bool
     guard: str
     wer_prompt: float | None = None
+    oov_tokens: tuple[str, ...] = ()
 
     @property
     def extra_words_count(self) -> int:
@@ -204,6 +205,7 @@ def trim_segment(
         "last_word_exact": alignment.last_word_exact,
         "guard": mode,
         "wer_prompt": alignment.wer_prompt,
+        "oov_tokens": tuple(alignment.oov_tokens),
     }
     if mode == "off":
         return TrimResult(audio=audio, applied=False, reason="off", cut_ms=0, **base)
