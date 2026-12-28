@@ -490,7 +490,7 @@ network volume (`models-manifest.txt`, `populate-volume.sh`), never in the image
 
 ## 6. Version
 
-Current contract version: **`tts-serverless/v1.6`** (worker release **0.7.3**,
+Current contract version: **`tts-serverless/v1.6`** (worker release **0.7.4**,
 Qwen3-TTS 1.7B RU-stress cloning + GigaAM-v3 CTC forced alignment + `trim_safe` +
 Silero VAD reference cleanup/cache + DSP-only prosody). Input and output are additive within a minor version:
 
@@ -547,5 +547,11 @@ version and a matching update of the schemas, examples and this document.
   постоянный `aligner_mismatch`); `trim` получает `aligner_mismatch`-факт,
   `tail_check` работает независимо; TTS-дубль сохраняется.
 - Контракт аддитивный: v1.5-совместим; новые поля опциональны в схеме.
-- Worker `0.7.3`; для live нужен передеплой RunPod endpoint (образ
-  `crappytackle/tts-serverless:0.7.3`).
+- Worker `0.7.3` (контракт v1.6); worker `0.7.4` (контракт v1.6 без смены
+  версии, аддитивно): словарь `pronunciation` для «интернет→интэрнэт» с
+  переносом `+` (`normalization.version=ru-normalization@2026-12-28`,
+  `applied=pronunciation:<слово>`), legacy `+ё` санитайзится как
+  `stress_yo:<слово>` вместо `stress_invalid`, `tail_trim` не режет малый
+  хвост (`CUT_PAD_MS=240`, `MIN_TAIL_REMAINDER_MS=100`).
+- Для live нужен передеплой RunPod endpoint (образ
+  `crappytackle/tts-serverless:0.7.4`).

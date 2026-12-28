@@ -1,3 +1,22 @@
+## 0.7.4 — 2026-12-28 (contract `tts-serverless/v1.6`)
+
+- **FIX-04/D6: «интернет» с твёрдым [н].** В словарь
+  `data/normalization.ru.json` добавлена секция `pronunciation`
+  (`интернет→интэрнэт` и падежи; `+` переносится на тот же ударный гласный);
+  `normalization.version = ru-normalization@2026-12-28`, в
+  `normalization.applied` появился `pronunciation:<слово>`.
+- **FIX-04/D6: legacy `+ё` не роняет job.** Метка `+` перед `ё` снимается
+  (`stress_yo:<слово>`), `stress_invalid` для неё больше не возникает; канон
+  по-прежнему без служебной разметки.
+- **FIX-03: `tail_trim`.** `CUT_PAD_MS 120→240`, `MIN_TAIL_REMAINDER_MS=100`:
+  малый хвостовой остаток не режется (`no_tail` вместо обрыва последней
+  гласной); это устраняет ложный `tail_cut` у точных дублей.
+- Контракт `tts-serverless/v1.6` остаётся аддитивным (новые значения/факты
+  телеметрии, схема не ломается); worker **0.7.4**.
+- Для live требуется обновить RunPod endpoint на образ
+  `crappytackle/tts-serverless:0.7.4` (существующий endpoint, `workers.max=1`
+  не меняется).
+
 ## 0.7.3 — 2026-12-25 (contract `tts-serverless/v1.6`)
 
 - **P0 OOV-политика:** `Alignment.oov_tokens`/`trim.oov_tokens` (числа,

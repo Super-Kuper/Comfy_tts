@@ -1,4 +1,4 @@
-"""RunPod handler контракта `tts-serverless/v1.6` (worker 0.7.3).
+"""RunPod handler контракта `tts-serverless/v1.6` (worker 0.7.4).
 
 Поток: валидация job/input по схеме → разрешение авторской просодии (``prosody``
 из сервиса, ``+``/``[[pause]]`` в тексте) → pinned-модели на томе
