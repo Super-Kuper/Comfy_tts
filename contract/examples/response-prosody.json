@@ -71,7 +71,7 @@
     "voice_mode": "clone",
     "reference_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
     "normalization": {
-      "version": "ru-normalization@2026-11-18",
+      "version": "ru-normalization@2026-12-28",
       "applied": [
         "pause:0.4",
         "stress:звонит",

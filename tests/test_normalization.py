@@ -53,6 +53,35 @@ def test_plain_text_is_preserved(normalizer: DictionaryNormalizer) -> None:
     assert normalizer(text, "ru").text == text
 
 
+def test_internet_pronunciation_dictionary(normalizer: DictionaryNormalizer) -> None:
+    """«интернет» произносится с твёрдым [н]: словарь даёт интэрнэт и падежи."""
+
+    result = normalizer("Ты оплатил мобильный интернет на месяц.", "ru")
+    assert result.text == "Ты оплатил мобильный интэрнэт на месяц."
+    assert "pronunciation:интернет" in result.applied
+    assert normalizer("интернета и интернетом", "ru").text == "интэрнэта и интэрнэтом"
+
+
+def test_internet_pronunciation_preserves_author_stress_and_case(
+    normalizer: DictionaryNormalizer,
+) -> None:
+    result = normalizer("Интерн+ет и интерн+ета", "ru")
+    assert result.text == "Интэрнэ\u0301т и интэрнэ\u0301та"
+    assert result.stress_marks == 2
+    assert result.applied.count("pronunciation:интернет") == 1
+    assert result.applied.count("pronunciation:интернета") == 1
+
+
+def test_legacy_stress_yo_is_sanitized_not_failed(normalizer: DictionaryNormalizer) -> None:
+    """D6: `+ё` — legacy-разметка; воркер снимает `+`, а не падает stress_invalid."""
+
+    result = normalizer("+ёлка и вс+ё", "ru")
+    assert result.text == "ёлка и всё"
+    assert result.stress_marks == 0
+    assert "stress_yo:ёлка" in result.applied
+    assert "stress_yo:всё" in result.applied
+
+
 def test_non_ru_language_is_not_silently_normalized(normalizer: DictionaryNormalizer) -> None:
     with pytest.raises(WorkerError) as error:
         normalizer("hello", "en")

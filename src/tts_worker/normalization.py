@@ -1,8 +1,9 @@
 """Нормализация русского текста: правила — данные, код только применяет.
 
 Словари лежат в ``data/normalization.ru.json`` (версия в файле, правится новой
-версией файла, не правкой кода). Порядок: авторские метки ударения → сокращения
-→ бренды → числа (0–999 по таблицам) → ударения словаря. Непокрытые формы
+версией файла, не правкой кода). Порядок: произношение (фонетика вроде
+«интернет→интэрнэт») → авторские метки ударения → сокращения → бренды →
+числа (0–999 по таблицам) → ударения словаря. Непокрытые формы
 остаются как написаны — это видно в QC, а не «тихо исправляется» (contract
 §1.2).
 
@@ -12,9 +13,11 @@
   комбинирующий знак U+0301 **после** гласной (``звон+ит`` → ``звони́т``);
   явная метка приоритетнее словаря ударений и защищена от его замены;
 * ``+`` вне кириллического слова (``C++``, ``5+5``, ``a+b``) остаётся
-  литералом; ``+`` в кириллическом слове не перед гласной, ``+ё`` и вторая
-  метка в слове — видимый ``stress_invalid``; ``stress_marks`` — факт числа
-  меток, применённые правила видны в ``applied``;
+  литералом; ``+`` в кириллическом слове не перед гласной и вторая метка в
+  слове — видимый ``stress_invalid``; ``+ё`` — legacy-разметка: буква ``ё``
+  уже ударная, поэтому ``+`` снимается (факт ``stress_yo:<слово>``) и TTS не
+  падает; ``stress_marks`` — факт числа меток, применённые правила видны в
+  ``applied``;
 * метки пауз ``[[pause:...]]`` проходят через нормализацию как защищённые
   спаны (числа внутри них не превращаются в слова) и попадают в ``applied``
   как ``pause:<секунды>``; их лимиты и ошибки — ``prosody.split_pause_markup``.
@@ -38,6 +41,7 @@ _YO_LETTERS = "ёЁ"
 #: содержимое (например, число в ``[[pause:0.4]]``).
 _PROTECTED_MARKUP_RE = re.compile(r"\[\[(?:pause|style)[^\]]*\]\]")
 _PAUSE_APPLIED_RE = re.compile(r"\[\[pause:([0-9]+(?:\.[0-9]+)?)\]\]")
+_WORD_MARKUP_RE = re.compile(r"[А-Яа-яЁё+]+")
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,47 @@ def _marked_word(text: str, vowel_index: int) -> str:
     return text[start:end].replace("+", "").replace(_STRESS_MARK, "")
 
 
+def apply_pronunciation(text: str, mapping: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+    """Фонетическая замена по словарю ``pronunciation`` с сохранением ``+``.
+
+    Ключ — слово без ``+`` (lower), значение — произносимая форма той же длины.
+    Author-метка ударения переносится на ту же позицию (``интерн+ет`` →
+    ``интэрн+эт``), регистр первой буквы сохраняется. Побочный факт —
+    ``pronunciation:<слово>``.
+    """
+
+    if not mapping:
+        return text, ()
+    applied: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        base = raw.replace("+", "")
+        target = mapping.get(base.lower())
+        if not target or len(target) != len(base):
+            return raw
+        marked: set[int] = set()
+        pending = False
+        base_index = 0
+        for char in raw:
+            if char == "+":
+                pending = True
+                continue
+            if pending:
+                marked.add(base_index)
+                pending = False
+            base_index += 1
+        rebuilt: list[str] = []
+        for index, char in enumerate(target):
+            if index in marked:
+                rebuilt.append("+")
+            rebuilt.append(char.upper() if base[index].isupper() else char)
+        applied.append(f"pronunciation:{base.lower()}")
+        return "".join(rebuilt)
+
+    return _WORD_MARKUP_RE.sub(replace, text), tuple(applied)
+
+
 def apply_stress_markup(text: str) -> tuple[str, tuple[str, ...], int]:
     """Разобрать авторские ``+``-метки; вернуть текст, ``applied``, число меток."""
 
@@ -119,10 +164,15 @@ def apply_stress_markup(text: str) -> tuple[str, tuple[str, ...], int]:
             continue
         if next_char and next_char in _CYRILLIC_VOWELS:
             if next_char in _YO_LETTERS:
-                raise WorkerError(
-                    "stress_invalid",
-                    f"+{next_char}: «ё» уже несёт ударение, дублировать знак нельзя",
-                )
+                # D6: «ё» уже ударная; legacy `+ё` снимаем, а не роняем job.
+                end = index + 1
+                while end < length and text[end] in _CYRILLIC_LETTERS:
+                    end += 1
+                word = _trailing_cyrillic_word("".join(output)) + text[index + 1 : end]
+                output.append(next_char)
+                applied.append(f"stress_yo:{word}")
+                index += 2
+                continue
             marked_word = _trailing_cyrillic_word("".join(output))
             if _STRESS_MARK in marked_word:
                 raise WorkerError(
@@ -217,6 +267,7 @@ class DictionaryNormalizer:
         self._abbreviations = _string_map(rules.get("abbreviations"))
         self._brands = _string_map(rules.get("brands"))
         self._stress = _string_map(rules.get("stress"))
+        self._pronunciation = _string_map(rules.get("pronunciation"))
         numbers = rules.get("numbers")
         self._numbers: Mapping[str, Any] = numbers if isinstance(numbers, Mapping) else {}
         # Сокращения с точками/дефисами длиннее — применяются первыми.
@@ -300,8 +351,20 @@ class DictionaryNormalizer:
                 "input_invalid", f"language={language!r}: нормализация v1 только для ru"
             )
         applied: list[str] = []
+        # 0. Фонетическое произношение — до ударений/словаря и вне защищённых
+        #    меток пауз; `+` переносится на ту же позицию.
+        prepared: list[str] = []
+        pronunciation_applied: list[str] = []
+        for is_protected, chunk in _protected_spans(text):
+            if is_protected:
+                prepared.append(chunk)
+            else:
+                mapped, facts = apply_pronunciation(chunk, self._pronunciation)
+                prepared.append(mapped)
+                pronunciation_applied.extend(facts)
+        applied.extend(pronunciation_applied)
         # 1. Авторские метки ударения — до словаря: явная метка приоритетнее.
-        result, stress_applied, stress_marks = apply_stress_markup(text)
+        result, stress_applied, stress_marks = apply_stress_markup("".join(prepared))
         # 2. Правила словаря применяются к тексту, но не к защищённым меткам
         #    пауз (иначе число из [[pause:0.4]] стало бы словом).
         rebuilt: list[str] = []
@@ -344,5 +407,6 @@ __all__ = [
     "DictionaryNormalizer",
     "NormalizationResult",
     "Normalizer",
+    "apply_pronunciation",
     "apply_stress_markup",
 ]

@@ -28,7 +28,13 @@ WER_MAX = 0.15
 EXTRA_MIN_MS = 150
 CUT_MIN_MS = 200
 CONFIDENCE_MIN = 0.8
-CUT_PAD_MS = 120
+#: Запас после конца промпта: 240 мс вместо 120 мс, чтобы затухание последней
+#: гласной/реверберация не превращались в 0–20 мс хвоста (tail_cut у
+#: верификатора). Синхронизировано с FIX-03.
+CUT_PAD_MS = 240
+#: Не резать хвост, если после pad остаётся меньше этого остатка: иначе
+#: получается файл «впритык» с нулевой тишиной (ложный tail_cut).
+MIN_TAIL_REMAINDER_MS = 100
 TERMINAL_CHARS = ".!?…"
 
 
@@ -241,10 +247,18 @@ def trim_segment(
         if first_extra_start >= prompt_end + 250:
             candidate = min(candidate, first_extra_start - 40)
         reason = "extra_tail"
+        if candidate >= duration_ms - MIN_TAIL_REMAINDER_MS:
+            return TrimResult(
+                audio=audio,
+                applied=False,
+                reason="cut_refused",
+                cut_ms=0,
+                **base,
+            )
     else:
         candidate = int(prompt_end + CUT_PAD_MS)
         reason = "tail_silence"
-        if candidate >= duration_ms - 50:
+        if candidate >= duration_ms - MIN_TAIL_REMAINDER_MS:
             return TrimResult(
                 audio=audio,
                 applied=False,
@@ -285,6 +299,7 @@ __all__ = [
     "CUT_MIN_MS",
     "CUT_PAD_MS",
     "EXTRA_MIN_MS",
+    "MIN_TAIL_REMAINDER_MS",
     "TERMINAL_CHARS",
     "TRIM_MODES",
     "WER_MAX",

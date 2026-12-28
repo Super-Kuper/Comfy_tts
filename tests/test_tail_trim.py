@@ -86,9 +86,9 @@ def test_trim_safe_cuts_extra_tail() -> None:
     )
     assert result.applied is True
     assert result.reason == "extra_tail"
-    assert result.cut_ms == 520
+    assert result.cut_ms == 640
     assert result.extra_words_count == 1
-    assert read_audio_info(result.audio).duration_seconds == pytest.approx(0.52, abs=1e-6)
+    assert read_audio_info(result.audio).duration_seconds == pytest.approx(0.64, abs=1e-6)
     # Формат не менялся: 48 кГц stereo s16.
     info = read_audio_info(result.audio)
     assert (info.sample_rate, info.channels) == (48000, 2)
@@ -117,7 +117,7 @@ def test_trim_safe_trims_tail_silence_without_extra() -> None:
     result = trim_segment(wav_bytes(2.0), "Швы затянуты.", _alignment(), mode="safe")
     assert result.applied is True
     assert result.reason == "tail_silence"
-    assert result.cut_ms == 520
+    assert result.cut_ms == 640
     assert result.extra_words == ()
 
 
@@ -165,7 +165,34 @@ def test_trim_safe_cuts_large_extra_tail_after_prompt() -> None:
     )
     assert result.applied is True
     assert result.reason == "extra_tail"
-    assert result.cut_ms == 1320
+    assert result.cut_ms == 1440
+
+
+def test_trim_safe_does_not_cut_small_tail() -> None:
+    """Малый хвост (< pad + remainder) не режется: иначе получается 0–20 мс тишины."""
+
+    audio = wav_bytes(0.70)
+    result = trim_segment(audio, "Швы затянуты.", _alignment(prompt_end_ms=400), mode="safe")
+    assert result.applied is False
+    assert result.reason == "no_tail"
+    assert result.audio == audio
+
+
+def test_trim_safe_does_not_cut_5afa52a4_like_boundary() -> None:
+    """2d6 `5afa52a4`: prompt_end 2640 при duration 2760 — хвост не режется."""
+
+    audio = wav_bytes(2.76)
+    result = trim_segment(audio, "Швы затянуты.", _alignment(prompt_end_ms=2640), mode="safe")
+    assert result.applied is False
+    assert result.reason == "no_tail"
+    assert result.audio == audio
+
+
+def test_trim_pad_is_synchronized_with_verifier_tail() -> None:
+    from tts_worker.tail_trim import CUT_PAD_MS, MIN_TAIL_REMAINDER_MS
+
+    assert CUT_PAD_MS >= 200
+    assert MIN_TAIL_REMAINDER_MS >= 60
 
 
 def test_trim_safe_refuses_cut_at_or_after_end() -> None:
@@ -265,9 +292,9 @@ def test_handler_trim_safe_cuts_segment_before_combine(setup) -> None:
     result = _run(handler(_job()))
     take = result["takes"][0]
     assert take["trim"]["applied"] is True
-    assert take["trim"]["cut_ms"] == 520
+    assert take["trim"]["cut_ms"] == 640
     assert take["trim"]["reason"] == "extra_tail"
-    assert take["duration_seconds"] == pytest.approx(0.52, abs=1e-6)
+    assert take["duration_seconds"] == pytest.approx(0.64, abs=1e-6)
     assert take["words"] == [
         {"text": "швы", "start_ms": 80, "end_ms": 200},
         {"text": "затянуты", "start_ms": 220, "end_ms": 400},
@@ -350,8 +377,8 @@ def test_multi_segment_trim_keeps_combine_and_word_offsets(setup) -> None:
         )
     )
     take = result["takes"][0]
-    # 0.52 + 0.4 + 0.52 = 1.44; пауза вставлена после обрезанных сегментов.
-    assert take["duration_seconds"] == pytest.approx(1.44, abs=1e-6)
-    assert [word["start_ms"] for word in take["words"]] == [80, 1000]
-    assert take["trim"]["segments"][0]["cut_ms"] == 520
-    assert take["trim"]["segments"][1]["cut_ms"] == 520
+    # 0.64 + 0.4 + 0.64 = 1.68; пауза вставлена после обрезанных сегментов.
+    assert take["duration_seconds"] == pytest.approx(1.68, abs=1e-6)
+    assert [word["start_ms"] for word in take["words"]] == [80, 1120]
+    assert take["trim"]["segments"][0]["cut_ms"] == 640
+    assert take["trim"]["segments"][1]["cut_ms"] == 640

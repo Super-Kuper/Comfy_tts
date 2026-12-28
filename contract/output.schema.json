@@ -525,7 +525,7 @@
             "version": {
               "type": "string",
               "minLength": 1,
-              "description": "Version string from the pinned dictionary file (e.g. ru-normalization@2026-11-18)."
+              "description": "Version string from the pinned dictionary file (e.g. ru-normalization@2026-12-28)."
             },
             "applied": {
               "type": "array",
@@ -533,7 +533,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "Applied rules in report order: abbreviation:*, brand:*, number:*, pause:<seconds>, stress:<word>."
+                "description": "Applied rules in report order: pronunciation:*, abbreviation:*, brand:*, number:*, pause:<seconds>, stress:<word>, stress_yo:<word> (legacy +ё sanitized)."
             }
           },
           "additionalProperties": false

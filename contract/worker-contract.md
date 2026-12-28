@@ -281,7 +281,7 @@ response.
     "reference_hash": "<64 hex>",
     "reference_cleanup": {"sha256": "<64 hex>", "duration_seconds": 3.48, "sample_rate": 24000, "channels": 1, "params_hash": "<64 hex>", "vad_version": "silero-vad-6.3@onnx", "pad_ms": 500, "trimmed_ms": 2400, "tail_silence_ms": 700, "ends_at_speech": false, "cut_policy": "ok", "accepted_cut": false, "speech_ratio": 0.86},
     "aligner": {"version": "gigaam-v3-ctc@2026-12-01", "model_hash": "sha256:<64 hex>", "coverage": 0.95, "confidence": 0.9},
-    "normalization": {"version": "ru-normalization@2026-11-18", "applied": ["pause:0.4", "stress:звонит"]},
+    "normalization": {"version": "ru-normalization@2026-12-28", "applied": ["pause:0.4", "stress:звонит"]},
     "stress_marks": 1,
     "pauses": [0.4],
     "prosody": {
@@ -328,7 +328,7 @@ response.
 | `license` | License identifier of the executed TTS weights from the pinned manifest row (`Apache-2.0`). |
 | `voice_mode` | Voice mode the job executed: `clone` or `preset`. Preset is not executable on this checkpoint (`voice_mode_unsupported`) — the field is still additive in the contract. |
 | `reference_hash` | Verified sha256 (lowercase hex) of the **input** reference file: source on the first/source job, cleaned on a `prepared=true` job; **required when `voice_mode=clone`**, absent/`null` in preset mode. The value is the worker's own recomputation, not the request field. |
-| `normalization` | v1.2 fact: `{version, applied[]}` from the pinned dictionary execution. `version` is the data version (`ru-normalization@2026-11-18`); `applied` lists the rules that actually fired (`abbreviation:*`, `brand:*`, `number:*`, `pause:<seconds>`, `stress:<word>`) in report order (dictionary rules, then author pause markers, then author stress marks). |
+| `normalization` | v1.2 fact: `{version, applied[]}` from the pinned dictionary execution. `version` is the data version (`ru-normalization@2026-12-28`); `applied` lists the rules that actually fired (`pronunciation:*`, `abbreviation:*`, `brand:*`, `number:*`, `pause:<seconds>`, `stress:<word>`, `stress_yo:<word>`) in report order (pronunciation, dictionary rules, then author pause markers, then author stress marks). |
 | `stress_marks` | v1.2 fact: number of author `+` marks converted to U+0301 (0 when none). |
 | `pauses` | v1.2 fact: author `[[pause:<seconds>]]` values in text order. Sentence pauses are not duplicated here — they are covered by `prosody.sentence_pause_ms`. |
 | `prosody` | v1.2 fact (only when input `prosody` was sent): `{style_id, effective_rate, gain_db, pitch_semitones, sentence_pause_ms, whisper}`. `effective_rate = input.speed × prosody.rate`; the service verifies it against the snapshot and tolerates float rounding. `gain_db` is the requested DSP parameter (the peak limiter may apply less to avoid clipping). |

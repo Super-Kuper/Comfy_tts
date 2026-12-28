@@ -163,11 +163,13 @@ def test_stress_plus_outside_cyrillic_word_is_literal() -> None:
     assert marks == 0
 
 
-def test_stress_yo_is_invalid() -> None:
-    with pytest.raises(WorkerError) as error:
-        apply_stress_markup("+ёлка")
-    assert error.value.code == "stress_invalid"
-    assert "ё" in error.value.message
+def test_stress_yo_is_sanitized() -> None:
+    """D6: `ё` уже ударная; `+ё` снимается и не валит job legacy-разметкой."""
+
+    text, applied, marks = apply_stress_markup("+ёлка")
+    assert text == "ёлка"
+    assert applied == ("stress_yo:ёлка",)
+    assert marks == 0
 
 
 @pytest.mark.parametrize("text", ["звон+т", "дом+", "+дом", "++и"])
@@ -204,7 +206,7 @@ def test_normalizer_reports_stress_marks_and_data_version() -> None:
     assert "[[pause:0.4]]" in result.text
     assert result.stress_marks == 2
     assert result.applied == ("pause:0.4", "stress:звонит", "stress:красивее")
-    assert result.version == "ru-normalization@2026-11-18"
+    assert result.version == "ru-normalization@2026-12-28"
 
 
 # --- Паузы `[[pause]]` -------------------------------------------------------
@@ -693,7 +695,7 @@ def test_handler_prosody_segments_words_and_telemetry(setup) -> None:
 
     telemetry = result["telemetry"]
     assert telemetry["normalization"] == {
-        "version": "ru-normalization@2026-11-18",
+        "version": "ru-normalization@2026-12-28",
         "applied": ["pause:0.4", "stress:Звонит", "stress:телефон"],
     }
     assert telemetry["stress_marks"] == 2
@@ -732,13 +734,16 @@ def test_handler_prosody_rate_error_before_engine_and_aligner(setup) -> None:
     assert aligner.calls == []
 
 
-def test_handler_stress_invalid_before_engine(setup) -> None:
+def test_handler_legacy_stress_yo_does_not_fail(setup) -> None:
+    """Legacy-план с `+ё` не даёт failed job: `+` снимается нормализатором."""
+
     engine = FakeEngine()
     handler = _handler(setup, engine=engine)
-    with pytest.raises(WorkerError) as error:
-        _run(handler(_job(text="+ёлка")))
-    assert error.value.code == "stress_invalid"
-    assert engine.calls == []
+    result = _run(handler(_job(text="+ёлка")))
+    assert engine.calls and engine.calls[0]["text"] == "ёлка"
+    assert result["takes"]
+    assert result["telemetry"]["normalization"]["applied"]
+    assert "stress_yo:ёлка" in result["telemetry"]["normalization"]["applied"]
 
 
 def test_handler_pause_invalid_before_engine(setup) -> None:
@@ -757,7 +762,7 @@ def test_handler_markup_without_prosody_has_no_prosody_telemetry(setup) -> None:
     assert "prosody" not in telemetry
     assert telemetry["pauses"] == [0.4]
     assert telemetry["stress_marks"] == 0
-    assert telemetry["normalization"]["version"] == "ru-normalization@2026-11-18"
+    assert telemetry["normalization"]["version"] == "ru-normalization@2026-12-28"
     assert telemetry["normalization"]["applied"] == ["pause:0.4"]
     # Пауза без стиля всё равно материализуется: 1.0 + 0.4 + 1.0 = 2.4 с.
     assert result["takes"][0]["duration_seconds"] == pytest.approx(2.4, abs=1e-6)

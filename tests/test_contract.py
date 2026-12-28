@@ -448,7 +448,7 @@ def test_aligner_version_may_be_null_when_disabled(output_validator: Draft202012
 
 
 VALID_NORMALIZATION = {
-    "version": "ru-normalization@2026-11-18",
+    "version": "ru-normalization@2026-12-28",
     "applied": ["pause:0.4", "stress:звонит"],
 }
 VALID_PROSODY_TELEMETRY = {

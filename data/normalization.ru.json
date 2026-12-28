@@ -1,7 +1,7 @@
 {
-  "version": "ru-normalization@2026-11-18",
+  "version": "ru-normalization@2026-12-28",
   "language": "ru",
-  "note": "Pinned baseline of the Russian TTS normalization dictionaries. Data, not code: fix a rule by creating a new version of this file (the worker image pins the file). Author prosody markup is code, not data: stress marks (`+` before a Cyrillic stressed vowel -> U+0301 after the vowel) and pause markers (`[[pause:<seconds>]]`) are parsed by worker 0.4.0; the regexes/lists below only describe abbreviations, brands, numbers and the dictionary stress baseline. Explicit author stress wins over the dictionary entry and is protected from replacement. Gender/number agreement for numerals (один/одна) is intentionally not guessed: uncovered forms stay as written and are visible to QC.",
+  "note": "Pinned baseline of the Russian TTS normalization dictionaries. Data, not code: fix a rule by creating a new version of this file (the worker image pins the file). Author prosody markup is code, not data: stress marks (`+` before a Cyrillic stressed vowel -> U+0301 after the vowel) and pause markers (`[[pause:<seconds>]]`) are parsed by worker 0.4.0; the regexes/lists below only describe abbreviations, brands, pronunciation, numbers and the dictionary stress baseline. Explicit author stress wins over the dictionary entry and is protected from replacement. `pronunciation` maps a written word to the spoken form of the same length (hard [н] in «интернет»: интэрнэт); `+` stress positions are preserved. Legacy `+ё` is sanitized (the `+` is stripped) instead of failing the job. Gender/number agreement for numerals (один/одна) is intentionally not guessed: uncovered forms stay as written and are visible to QC.",
   "abbreviations": {
     "т.д.": "так далее",
     "т.п.": "тому подобное",
@@ -19,6 +19,13 @@
     "VK": "ВКонтакте",
     "YouTube": "Ютуб",
     "Yandex": "Яндекс"
+  },
+  "pronunciation": {
+    "интернет": "интэрнэт",
+    "интернета": "интэрнэта",
+    "интернету": "интэрнэту",
+    "интернетом": "интэрнэтом",
+    "интернете": "интэрнэте"
   },
   "stress": {
     "замок": "за́мок",
